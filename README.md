@@ -1,7 +1,7 @@
 # omappraise
 
-Path of Exile price checks for [Omarchy](https://omarchy.org). Hover an item
-in the game, press **Ctrl+D**, and a panel opens under the cursor with the
+Path of Exile 1 and 2 price checks for [Omarchy](https://omarchy.org). Hover
+an item in the game, press **Ctrl+D**, and a panel opens under the cursor with the
 poe.ninja price and the cheapest comparable listings on the official trade
 site.
 
@@ -47,6 +47,24 @@ fight with the game. omappraise is built for Omarchy instead:
 
 Both the plain and the advanced item text (Ctrl+Alt+C, or *advanced mod
 descriptions* switched on in the game) work.
+
+### Path of Exile 2
+
+The same Ctrl+D works in Path of Exile 2. The bind can tell which game has
+focus, and omappraise then uses PoE 2's own trade site, stats and league, and
+gives prices in exalted orbs (divines once they're worth more than one).
+
+| Item | Price from |
+| --- | --- |
+| Currency, runes, soul cores, essences, idols, fragments, uncut and lineage gems… | poe.ninja |
+| Uniques, gems, rares and magic items, bases | The trade site |
+| Waystones | The trade site, by tier; their mods start switched off |
+
+poe.ninja doesn't price PoE 2 uniques, so they're priced by their listings
+alone. Runes and soul cores socketed into an item show as *rune*, and start
+switched off like crafted mods; desecrated mods count like any other.
+Strength doesn't add to total life on the PoE 2 trade site, so life and
+strength are searched as they are.
 
 For rares, resistances search as one **total elemental resistance** and life
 plus strength as **total maximum life**, like the trade site's own pseudo
@@ -102,8 +120,8 @@ again:
 ```
 
 The bind checks prices only while Path of Exile has focus (Steam class
-`steam_app_238960`, or a window titled *Path of Exile*) and keeps Ctrl+D
-from the game. Every other window still gets Ctrl+D, passed on the way
+`steam_app_238960`, or a window titled *Path of Exile*; for Path of Exile 2,
+`steam_app_2694490` or *Path of Exile 2*) and keeps Ctrl+D from the game. Every other window still gets Ctrl+D, passed on the way
 Omarchy's clipboard shortcuts are. It goes at the end so it wins over other
 Ctrl+D binds, and it does nothing once the plugin is gone. Your file is backed
 up once, as `hyprland.lua.bak-omappraise`, before the first change.
@@ -111,8 +129,12 @@ up once, as `hyprland.lua.bak-omappraise`, before the first change.
 To bind another key, remove the block and call the overlay yourself:
 
 ```bash
-omarchy-shell shell summon io.github.mokk.omappraise check
+omarchy-shell shell summon io.github.mokk.omappraise check        # Path of Exile
+omarchy-shell shell summon io.github.mokk.omappraise check-poe2   # Path of Exile 2
 ```
+
+If you installed the bind before PoE 2 support, run `omappraise-binds sync`
+again to update it.
 
 ## League and sellers
 
@@ -121,8 +143,11 @@ can buy instantly as well as those from sellers online to trade in person.
 To change either, put it in `~/.config/omappraise/config.json`:
 
 ```json
-{ "league": "Hardcore Covens", "status": "securable" }
+{ "league": "Hardcore Covens", "status": "securable", "poe2": { "league": "Standard" } }
 ```
+
+`league` is Path of Exile's, and `poe2.league` Path of Exile 2's; `status`
+counts for both.
 
 `status` is one of the trade site's options: `available` (instant buyout and
 in person, the default), `securable` (instant buyout), `online` (in person),
@@ -131,7 +156,8 @@ in person, the default), `securable` (instant buyout), `online` (in person),
 ## Network
 
 - `pathofexile.com`: the league, stat and currency lists (cached in
-  `~/.cache/omappraise` for 6–24 hours), trade searches and their listings,
+  `~/.cache/omappraise`, PoE 2's in `~/.cache/omappraise/poe2`, for 6–24
+  hours), trade searches and their listings,
   and your profile once per session when signed in. Searches follow the rate
   limits the trade site sends back and say how long to wait instead of
   getting locked out.
@@ -145,6 +171,7 @@ price checks.
 
 ```bash
 omarchy-shell shell summon io.github.mokk.omappraise "$(jq -Rs '{text: .}' < item.txt)"
+omarchy-shell shell summon io.github.mokk.omappraise "$(jq -Rs '{text: ., game: "poe2"}' < item.txt)"
 ```
 
 ## Develop

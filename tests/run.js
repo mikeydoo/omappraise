@@ -1,5 +1,5 @@
-// node tests/run.js — checks lib/Appraise.js against copied items and a small
-// slice of the trade site's stat list.
+// node tests/run.js — checks lib/Appraise.js against copied items and small
+// slices of the PoE 1 and PoE 2 trade sites' stat lists.
 "use strict"
 const assert = require("assert/strict")
 const fs = require("fs")
@@ -222,6 +222,119 @@ const tests = {
         }
     }
 }
+
+// A slice of the PoE 2 trade site's stat list, which leaves the sign off.
+const stats2 = JSON.stringify({ result: [
+    { id: "explicit", entries: [
+        { id: "explicit.stat_3299347043", text: "# to maximum Life", type: "explicit" },
+        { id: "explicit.stat_4080418644", text: "# to Strength", type: "explicit" },
+        { id: "explicit.stat_4220027924", text: "#% to Cold Resistance", type: "explicit" },
+        { id: "explicit.stat_2923486259", text: "#% to Chaos Resistance", type: "explicit" },
+        { id: "explicit.stat_2901986750", text: "#% to all Elemental Resistances", type: "explicit" },
+        { id: "explicit.stat_1940865751", text: "Adds # to # Physical Damage", type: "explicit" },
+        { id: "explicit.stat_local_phys", text: "Adds # to # Physical Damage (Local)", type: "explicit" },
+        { id: "explicit.stat_1509134228", text: "#% increased Physical Damage", type: "explicit" },
+        { id: "explicit.stat_681332047", text: "#% increased Attack Speed", type: "explicit" },
+        { id: "explicit.stat_attack_speed_local", text: "#% increased Attack Speed (Local)", type: "explicit" }
+    ]},
+    { id: "implicit", entries: [{ id: "implicit.stat_2901986750", text: "#% to all Elemental Resistances", type: "implicit" }] },
+    { id: "desecrated", entries: [{ id: "desecrated.stat_2923486259", text: "#% to Chaos Resistance", type: "desecrated" }] },
+    { id: "rune", entries: [{ id: "rune.stat_1509134228", text: "#% increased Physical Damage", type: "augment" }] }
+]})
+const ids2 = A.indexStats(stats2)
+
+Object.assign(tests, {
+    "falls back to PoE 1 for an unknown game"() {
+        assert.equal(A.gameFor("nonsense").id, "poe1")
+        assert.equal(A.gameFor("poe2").unit, "exalted")
+    },
+
+    "matches PoE 2 stats, which have no sign"() {
+        assert.equal(A.matchStat(ids2, "+61 to maximum Life", "explicit", false).id, "explicit.stat_3299347043")
+        const chaos = A.matchStat(ids2, "-9% to Chaos Resistance", "explicit", false)
+        assert.equal(chaos.id, "explicit.stat_2923486259")
+        assert.equal(chaos.value, -9)
+        assert.equal(A.matchStat(ids2, "Adds 24 to 51 Physical Damage", "explicit", true).id, "explicit.stat_local_phys")
+    },
+
+    "parses PoE 2 runes, desecrated mods and the fractured flag"() {
+        const bow = A.parseItem(item("poe2-crossbow.txt"))
+        assert.ok(bow.valid && bow.corrupted)
+        assert.equal(bow.quality, 20)
+        assert.equal(bow.itemLevel, 80)
+        assert.deepEqual(bow.lines[0], { text: "18% increased Physical Damage", kind: "augment" })
+        assert.ok(!bow.lines.some(l => /Fractured Item|Grants Skill|Requires|Sockets/.test(l.text)))
+        assert.equal(A.matchStat(ids2, bow.lines[0].text, "augment", true).id, "rune.stat_1509134228")
+
+        const ring = A.parseItem(item("poe2-rare-ring-advanced.txt"))
+        assert.deepEqual(ring.lines[ring.lines.length - 1], { text: "+13% to Chaos Resistance", kind: "desecrated" })
+    },
+
+    "totals PoE 2 resistances, without life from strength"() {
+        const filters = A.filtersFor(A.parseItem(item("poe2-rare-ring-advanced.txt")), ids2, "poe2")
+        assert.ok(!filters.some(f => f.id === "pseudo.pseudo_total_life"))
+        const elemental = filters.find(f => f.id === "pseudo.pseudo_total_elemental_resistance")
+        assert.equal(elemental.value, 41)  // 9 × 3 + 14
+        assert.equal(filters.find(f => f.id === "pseudo.pseudo_total_chaos_resistance").value, 13)
+        assert.ok(filters.find(f => f.id === "explicit.stat_3299347043").enabled)
+        assert.ok(filters.find(f => f.id === "explicit.stat_4080418644").enabled)
+        assert.ok(!filters.find(f => f.id === "desecrated.stat_2923486259").enabled)  // Counted in the chaos total.
+    },
+
+    "builds PoE 2 searches and addresses"() {
+        const bow = A.parseItem(item("poe2-crossbow.txt"))
+        const filters = A.filtersFor(bow, ids2, "poe2")
+        assert.ok(!filters.find(f => f.kind === "augment").enabled)  // A rune anyone can socket.
+        assert.ok(filters.find(f => f.id === "explicit.stat_attack_speed_local").enabled)
+        const body = A.buildQuery(bow, filters, "available", "poe2")
+        assert.equal(body.query.filters.type_filters.filters.category.option, "weapon.crossbow")
+
+        const base = A.buildQuery(A.parseItem("Item Class: Rings\nRarity: Normal\nPrismatic Ring\n--------\nItem Level: 82\n"), [], "available", "poe2")
+        assert.deepEqual(base.query.filters.type_filters.filters.ilvl, { min: 82 })
+        assert.ok(!base.query.filters.misc_filters)
+
+        const waystone = A.parseItem(item("poe2-waystone.txt"))
+        const waystoneFilters = A.filtersFor(waystone, ids2, "poe2")
+        assert.ok(waystoneFilters.every(f => !f.enabled))
+        assert.equal(A.buildQuery(waystone, waystoneFilters, "available", "poe2").query.type, "Waystone (Tier 15)")
+
+        assert.equal(A.searchUrl("Conquerors of Wraeclast", "poe2"), "https://www.pathofexile.com/api/trade2/search/poe2/Conquerors%20of%20Wraeclast")
+        assert.equal(A.searchUrl("Covens", "poe1"), "https://www.pathofexile.com/api/trade/search/Covens")
+        assert.equal(A.fetchUrl(["a", "b"], "q1", "poe2"), "https://www.pathofexile.com/api/trade2/fetch/a,b?query=q1&realm=poe2")
+        assert.equal(A.fetchUrl(["a"], "q1"), "https://www.pathofexile.com/api/trade/fetch/a?query=q1")
+        assert.ok(A.tradeUrl("Standard", body, "poe2").startsWith("https://www.pathofexile.com/trade2/search/poe2/Standard?q="))
+    },
+
+    "picks the PoE 2 league"() {
+        const leagues = '{"result":[{"id":"Conquerors of Wraeclast","realm":"poe2"},{"id":"Standard","realm":"poe2"}]}'
+        assert.equal(A.pickLeague(leagues, "poe2"), "Conquerors of Wraeclast")
+        assert.equal(A.pickLeague(leagues, "poe1"), "")
+    },
+
+    "prices PoE 2 exchange items in exalted orbs"() {
+        const ninja = {}
+        A.indexNinja(JSON.stringify({
+            core: { primary: "divine", rates: { exalted: 250, chaos: 20 }, items: [
+                { id: "divine", name: "Divine Orb" }, { id: "exalted", name: "Exalted Orb" }, { id: "chaos", name: "Chaos Orb" }
+            ]},
+            items: [{ id: "uncut-19", name: "Uncut Skill Gem (Level 19)" }, { id: "alch", name: "Orb of Alchemy" }],
+            lines: [{ id: "uncut-19", primaryValue: 0.2 }, { id: "alch", primaryValue: 0.004 }]
+        }), ninja, "exalted")
+        assert.equal(ninja["Divine Orb"][0].chaos, 250)
+        assert.equal(ninja["Exalted Orb"][0].chaos, 1)
+        assert.equal(ninja["Chaos Orb"][0].chaos, 12.5)
+        assert.equal(ninja["Orb of Alchemy"][0].chaos, 1)
+        const uncut = A.quickPrice(ninja, A.parseItem(item("poe2-uncut-gem.txt")), 250, "Exalted Orb")
+        assert.ok(uncut.found)
+        assert.equal(uncut.chaos, 50)
+        assert.equal(uncut.divine, 0.2)
+
+        // PoE 1's exchange is in chaos already.
+        const poe1 = A.indexNinja('{"core":{"primary":"chaos","rates":{"divine":0.007},"items":[{"id":"chaos","name":"Chaos Orb"}]},"items":[{"id":"x","name":"Orb of Fusing"}],"lines":[{"id":"x","primaryValue":0.5}]}', {}, "chaos")
+        assert.equal(poe1["Orb of Fusing"][0].chaos, 0.5)
+        assert.equal(poe1["Chaos Orb"][0].chaos, 1)
+    }
+})
 
 let failed = 0
 for (const [name, test] of Object.entries(tests)) {

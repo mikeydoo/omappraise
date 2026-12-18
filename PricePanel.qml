@@ -75,17 +75,19 @@ PanelWindow {
     }
   }
 
-  // Chaos up to one divine, divines above it, as traders quote them.
+  // The game's unit (chaos, or exalted orbs in PoE 2) up to one divine,
+  // divines above it, as traders quote them.
   function priceText(chaos) {
     if (chaos < 0) return ""
     if (host.divine > 0 && chaos >= host.divine)
       return strings.t("price.divine").arg(Commons.I18n.formatNumber(chaos / host.divine, 1))
-    return strings.t("price.chaos").arg(Commons.I18n.formatNumber(chaos, chaos < 10 ? 1 : 0))
+    return strings.t("price." + host.unit).arg(Commons.I18n.formatNumber(chaos, chaos < 10 ? 1 : 0))
   }
 
   function amountText(row) {
     var number = Commons.I18n.formatNumber(row.amount, row.amount % 1 === 0 ? 0 : 1)
     if (row.currency === "chaos") return strings.t("price.chaos").arg(number)
+    if (row.currency === "exalted") return strings.t("price.exalted").arg(number)
     if (row.currency === "divine") return strings.t("price.divine").arg(number)
     return number + " × " + row.currencyName
   }
@@ -100,7 +102,7 @@ PanelWindow {
   }
 
   function kindLabel(kind) {
-    var known = ["pseudo", "implicit", "crafted", "fractured", "enchant"]
+    var known = ["pseudo", "implicit", "crafted", "fractured", "enchant", "augment", "desecrated"]
     return known.indexOf(kind) >= 0 ? strings.t("kind." + kind) : kind
   }
 
@@ -393,7 +395,7 @@ PanelWindow {
             Text {
               Layout.preferredWidth: Style.space(70)
               textFormat: Text.PlainText
-              text: modelData.currency !== "chaos" && modelData.chaos >= 0 ? "≈ " + window.priceText(modelData.chaos) : ""
+              text: modelData.currency !== window.host.unit && modelData.chaos >= 0 ? "≈ " + window.priceText(modelData.chaos) : ""
               color: window.muted
               font.family: window.family
               font.pixelSize: Style.font.bodySmall

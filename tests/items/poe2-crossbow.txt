@@ -1,0 +1,29 @@
+Item Class: Crossbows
+Rarity: Rare
+Grim Bolt
+Gemini Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 70-210 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.85 (augmented)
+--------
+Requires: Level 78, 89 Str, 89 Dex
+--------
+Sockets: S S
+--------
+Item Level: 80
+--------
+18% increased Physical Damage (rune)
+--------
+Loads an additional bolt (implicit)
+--------
+Grants Skill: Level 18 Cackling Companions
+--------
+Adds 24 to 51 Physical Damage
+109% increased Elemental Damage with Attacks
+18% increased Attack Speed
+--------
+Corrupted
+--------
+Fractured Item

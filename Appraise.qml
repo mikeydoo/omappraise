@@ -6,10 +6,11 @@ import qs.Commons
 import qs.Commons as Commons
 import "lib/Appraise.js" as A
 
-// omappraise: Path of Exile price checks. Ctrl+D in the game summons this
-// overlay with the payload "check"; it copies the hovered item, prices it on
-// poe.ninja and the trade site, and shows a panel under the cursor that the
-// game keeps the keyboard behind and that closes when the pointer leaves.
+// omappraise: Path of Exile 1 and 2 price checks. Ctrl+D in the game summons
+// this overlay with the payload "check" (PoE 1) or "check-poe2"; it copies the
+// hovered item, prices it on poe.ninja and the trade site, and shows a panel
+// under the cursor that the game keeps the keyboard behind and that closes
+// when the pointer leaves.
 Item {
   id: root
 
@@ -17,10 +18,17 @@ Item {
   property var manifest: null
   readonly property string pluginId: (manifest && manifest.id) || "io.github.mokk.omappraise"
   readonly property string pluginDir: String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/+$/, "")
-  readonly property string cacheDir: Quickshell.env("HOME") + "/.cache/omappraise"
   readonly property string userAgent: "omappraise/1.0 (Omarchy plugin)"
-  readonly property string tradeApi: "https://www.pathofexile.com/api/trade/"
-  readonly property string ninjaApi: "https://poe.ninja/poe1/api/economy/"
+
+  // Which game is being priced, "poe1" or "poe2"; see A.GAMES. Everything
+  // under "What prices it" belongs to this game and is reloaded on a switch.
+  property string game: "poe1"
+  readonly property var rules: A.gameFor(root.game)
+  readonly property string cacheDir: Quickshell.env("HOME") + "/.cache/omappraise" + (rules.cacheDir ? "/" + rules.cacheDir : "")
+  readonly property string tradeApi: rules.tradeApi
+  readonly property string ninjaApi: rules.ninjaApi
+  // The currency prices are counted in: "chaos" or "exalted".
+  readonly property string unit: rules.unit
 
   property bool opened: false
 
@@ -39,8 +47,8 @@ Item {
   property string tradeStatus: "available"   // From config.json; see A.buildQuery.
   property var statIds: null
   property var ninja: ({})
-  property real divine: 0
-  property var currencyChaos: ({})
+  property real divine: 0           // A Divine Orb, in the game's unit.
+  property var currencyChaos: ({})  // Currency name to its worth in the game's unit.
   property var currencyNames: ({})
   property real ninjaLoaded: 0
   property string pendingText: ""
@@ -60,18 +68,49 @@ Item {
 
   function open(payload) {
     var text = String(payload || "")
-    if (text === "" || text === "check") {
+    if (text === "" || text === "check" || text === "check-poe2") {
+      useGame(text === "check-poe2" ? "poe2" : "poe1")
       check()
       return
     }
-    // `omarchy-shell shell summon <id> '{"text": "..."}'` shows the price
-    // check for item text, for trying it without the game.
+    // `omarchy-shell shell summon <id> '{"text": "...", "game": "poe2"}'`
+    // shows the price check for item text, for trying it without the game.
     try {
       var request = JSON.parse(text)
-      if (request && request.text) showText(String(request.text))
+      if (request && request.text) {
+        useGame(String(request.game || "poe1"))
+        showText(String(request.text))
+      }
     } catch (e) {
       check()
     }
+  }
+
+  // Switches to the other game's league, stats and prices. A price check
+  // started before they're in waits for them (see checkText).
+  function useGame(id) {
+    id = A.gameFor(id).id
+    if (id === root.game) return
+    root.game = id
+    root.league = ""
+    root.statIds = null
+    root.ninja = {}
+    root.divine = 0
+    root.currencyChaos = {}
+    root.currencyNames = {}
+    root.ninjaLoaded = 0
+    root.pendingText = ""
+    retryTimer.stop()
+    loadLeague()
+    loadStats()
+    loadCurrencyNames()
+  }
+
+  // Wraps a callback so it does nothing if the game changed while it waited:
+  // a late answer about the other game's prices mustn't land in this one's.
+  function forThisGame(done) {
+    var game = root.game
+    return function(result) { if (root.game === game) done(result) }
   }
 
   function close() { root.opened = false }
@@ -158,17 +197,19 @@ Item {
       + 'if [ -z "$(find "$f" -mmin -"$4" 2>/dev/null)" ]; then '
       + 'curl -sS --max-time 30 --compressed -A "$5" -o "$f.part" "$3" && mv "$f.part" "$f"; rm -f "$f.part"; fi; '
       + 'cat "$f" 2>/dev/null'
-    run(["sh", "-c", script, "sh", root.cacheDir, name, url, String(hours * 60), root.userAgent], "", done)
+    run(["sh", "-c", script, "sh", root.cacheDir, name, url, String(hours * 60), root.userAgent], "", forThisGame(done))
   }
 
   // ---- Loading prices --------------------------------------------------------
 
   function loadLeague() {
-    run(["sh", "-c", 'cat "$1" 2>/dev/null', "sh", Quickshell.env("HOME") + "/.config/omappraise/config.json"], "", function(config) {
+    run(["sh", "-c", 'cat "$1" 2>/dev/null', "sh", Quickshell.env("HOME") + "/.config/omappraise/config.json"], "", forThisGame(function(config) {
       var chosen = ""
       try {
         var settings = JSON.parse(config)
-        chosen = String(settings.league || "")
+        // "league" is PoE 1's; PoE 2's goes under "poe2": { "league": ... }.
+        var own = root.game === "poe1" ? settings : (settings[root.game] || {})
+        chosen = String(own.league || "")
         root.tradeStatus = A.statusOrDefault(String(settings.status || ""))
       } catch (e) {}
       if (chosen !== "") {
@@ -177,7 +218,7 @@ Item {
         return
       }
       cachedDownload("leagues.json", root.tradeApi + "data/leagues", 6, function(json) {
-        root.league = A.pickLeague(json)
+        root.league = A.pickLeague(json, root.game)
         if (root.league === "") {
           root.message = strings.t("error.league")
           retryLater(loadLeague)
@@ -186,7 +227,7 @@ Item {
         loadNinja()
         priceWhenReady()
       })
-    })
+    }))
   }
 
   function loadStats() {
@@ -217,17 +258,22 @@ Item {
 
   // poe.ninja keeps exchange-traded items (currency, cards, essences) and
   // stash-listed ones (uniques, gems) behind two endpoints.
-  readonly property var exchangeTypes: ["Currency", "Fragment", "DivinationCard", "Essence", "Fossil", "Oil", "Omen", "Tattoo", "Resonator", "DeliriumOrb", "Artifact", "Scarab"]
-  readonly property var stashTypes: ["UniqueWeapon", "UniqueArmour", "UniqueAccessory", "UniqueFlask", "UniqueJewel", "UniqueMap", "UniqueTincture", "UniqueRelic", "SkillGem", "Incubator", "Invitation", "Memory", "Beast", "Vial", "Map"]
+  readonly property var exchangeTypes: rules.exchangeTypes
+  readonly property var stashTypes: rules.stashTypes
 
   function loadNinja() {
     if (root.league === "") return
     root.ninjaLoaded = Date.now()
     var league = encodeURIComponent(root.league)
     function fetch(path, type) {
-      http("GET", root.ninjaApi + path + "?league=" + league + "&type=" + type, "", function(response) {
-        if (response.status !== 200) return
-        var lines = A.indexNinja(response.body, {})
+      http("GET", root.ninjaApi + path + "?league=" + league + "&type=" + type, "", forThisGame(function(response) {
+        if (response.status !== 200) {
+          // Without currency rates nothing converts; try again in five
+          // minutes rather than the usual thirty (see priceItem).
+          if (type === "Currency") root.ninjaLoaded = Date.now() - 25 * 60 * 1000
+          return
+        }
+        var lines = A.indexNinja(response.body, {}, root.unit)
         var next = {}
         for (var name in root.ninja) next[name] = root.ninja[name]
         for (var added in lines) next[added] = lines[added]
@@ -238,7 +284,7 @@ Item {
           root.currencyChaos = chaos
           root.divine = chaos["Divine Orb"] || 0
         }
-      })
+      }))
     }
     for (var i = 0; i < exchangeTypes.length; i++) fetch("exchange/current/overview", exchangeTypes[i])
     for (var j = 0; j < stashTypes.length; j++) fetch("stash/current/item/overview", stashTypes[j])
@@ -329,8 +375,8 @@ Item {
 
   function priceItem() {
     if (Date.now() - root.ninjaLoaded > 30 * 60 * 1000) loadNinja()
-    root.quick = A.quickPrice(root.ninja, root.item, root.divine)
-    root.filters = A.filtersFor(root.item, root.statIds)
+    root.quick = A.quickPrice(root.ninja, root.item, root.divine, root.rules.unitName)
+    root.filters = A.filtersFor(root.item, root.statIds, root.game)
     // Currency and cards trade in bulk, where poe.ninja's price beats the
     // first few listings, so they don't spend a search.
     if ((root.item.rarity === "Currency" || root.item.rarity === "Divination Card") && root.quick.found) {
@@ -375,8 +421,8 @@ Item {
     root.queryId = ""
     root.message = ""
     root.status = "searching"
-    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus))
-    http("POST", root.tradeApi + "search/" + encodeURIComponent(root.league), body, function(response) {
+    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game))
+    http("POST", A.searchUrl(root.league, root.game), body, forThisGame(function(response) {
       noteRateLimits(response)
       var result = null
       try { result = JSON.parse(response.body) } catch (e) {}
@@ -400,7 +446,7 @@ Item {
         return
       }
       fetchListings(ids)
-    })
+    }))
   }
 
   function fetchListings(ids) {
@@ -410,7 +456,7 @@ Item {
       root.message = wait
       return
     }
-    http("GET", root.tradeApi + "fetch/" + ids.join(",") + "?query=" + root.queryId, "", function(response) {
+    http("GET", A.fetchUrl(ids, root.queryId, root.game), "", forThisGame(function(response) {
       noteRateLimits(response)
       var results = []
       try { results = JSON.parse(response.body).result || [] } catch (e) {}
@@ -420,7 +466,7 @@ Item {
         if (!listing || !listing.price) continue
         var currency = String(listing.price.currency || "")
         var amount = Number(listing.price.amount) || 0
-        var each = currency === "chaos" ? 1 : (root.currencyChaos[root.currencyNames[currency]] || -1)
+        var each = currency === root.unit ? 1 : (root.currencyChaos[root.currencyNames[currency]] || -1)
         rows.push({
           amount: amount,
           currency: currency,
@@ -431,14 +477,14 @@ Item {
       }
       root.listings = rows
       root.status = "done"
-    })
+    }))
   }
 
   // Opens the trade site on the panel's current stats, ticked and unticked
   // alike, rather than on the last search, which may predate a change.
   function openTrade() {
     if (!root.item || root.league === "") return
-    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus))])
+    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus, root.game), root.game)])
   }
 
   // ---- Placement ---------------------------------------------------------------

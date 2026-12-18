@@ -26,7 +26,13 @@ PanelWindow {
   required property var host
   required property var strings
 
-  readonly property int panelWidth: Math.round(Style.space(460))
+  // Everything in the card is drawn this much bigger than the shell's own
+  // sizes, so prices read at a glance over the game.
+  readonly property real textScale: 1.3
+  function px(size) { return Math.round(size * textScale) }
+  function sp(size) { return Math.round(Style.space(size) * textScale) }
+
+  readonly property int panelWidth: sp(460)
   readonly property int edge: Style.gapsOut + Style.spacing.lg
 
   visible: host.opened
@@ -43,8 +49,8 @@ PanelWindow {
 
   // The cursor starts a little inside the card's top-left corner, kept on
   // screen. Pinned, the card stays put while it shrinks.
-  readonly property int cardLeft: Math.max(edge, Math.min(host.anchorPoint.x - host.monitorRect.x - Style.space(28), host.monitorRect.width - panelWidth - edge))
-  readonly property int cardTop: Math.max(edge, Math.min(host.anchorPoint.y - host.monitorRect.y - Style.space(28), host.monitorRect.height - card.implicitHeight - edge))
+  readonly property int cardLeft: Math.max(edge, Math.min(host.anchorPoint.x - host.monitorRect.x - window.sp(28), host.monitorRect.width - panelWidth - edge))
+  readonly property int cardTop: Math.max(edge, Math.min(host.anchorPoint.y - host.monitorRect.y - window.sp(28), host.monitorRect.height - card.implicitHeight - edge))
   property int pinnedLeft: 0
   property int pinnedTop: 0
 
@@ -130,7 +136,7 @@ PanelWindow {
   // A currency icon, once downloaded; takes no room before.
   component CurrencyIcon: Image {
     property string currency: ""
-    property int size: Style.space(28)
+    property int size: window.sp(28)
     readonly property string file: window.host.icons[currency] || ""
     source: file
     visible: file !== "" && status === Image.Ready
@@ -155,7 +161,7 @@ PanelWindow {
       text: sectionTitle.label
       color: window.muted
       font.family: window.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: window.px(Style.font.caption)
       font.bold: true
       font.capitalization: Font.AllUppercase
       font.letterSpacing: 1
@@ -171,7 +177,7 @@ PanelWindow {
       text: sectionTitle.note
       color: window.muted
       font.family: window.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: window.px(Style.font.caption)
     }
   }
 
@@ -189,7 +195,7 @@ PanelWindow {
       text: averageRow.label
       color: window.muted
       font.family: window.family
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: window.px(Style.font.bodySmall)
       elide: Text.ElideRight
     }
     Repeater {
@@ -198,16 +204,16 @@ PanelWindow {
         id: cell
         required property var modelData
         readonly property string amount: window.inCurrency(averageRow.value, modelData.name)
-        Layout.preferredWidth: Style.space(96)
+        Layout.preferredWidth: window.sp(96)
         spacing: Style.spacing.sm
-        CurrencyIcon { currency: cell.modelData.id; size: Style.space(32) }
+        CurrencyIcon { currency: cell.modelData.id; size: window.sp(36) }
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
           text: cell.amount !== "" ? cell.amount : "–"
           color: averageRow.strong ? window.ink : window.muted
           font.family: window.family
-          font.pixelSize: averageRow.strong ? Style.font.title : Style.font.subtitle
+          font.pixelSize: window.px(averageRow.strong ? Style.font.heading : Style.font.subtitle)
           font.bold: averageRow.strong
           elide: Text.ElideRight
         }
@@ -315,7 +321,7 @@ PanelWindow {
             text: window.host.item ? ((window.host.item.stackSize > 1 ? window.host.item.stackSize + " × " : "") + (window.host.item.name || window.host.item.baseType)) : ""
             color: window.rarityColor(window.host.item ? window.host.item.rarity : "")
             font.family: window.family
-            font.pixelSize: Style.font.heading
+            font.pixelSize: window.px(Style.font.heading)
             font.bold: true
             elide: Text.ElideRight
           }
@@ -324,7 +330,7 @@ PanelWindow {
             text: window.host.signedIn ? window.strings.t("header.signedIn").arg(window.host.league) : window.host.league
             color: window.muted
             font.family: window.family
-            font.pixelSize: Style.font.caption
+            font.pixelSize: window.px(Style.font.caption)
           }
         }
         Text {
@@ -342,7 +348,7 @@ PanelWindow {
           visible: text !== ""
           color: window.muted
           font.family: window.family
-          font.pixelSize: Style.font.bodySmall
+          font.pixelSize: window.px(Style.font.bodySmall)
           elide: Text.ElideRight
         }
       }
@@ -407,7 +413,7 @@ PanelWindow {
           text: window.host.signInProblem
           color: Commons.Color.urgent
           font.family: window.family
-          font.pixelSize: Style.font.bodySmall
+          font.pixelSize: window.px(Style.font.bodySmall)
           wrapMode: Text.Wrap
         }
 
@@ -422,7 +428,7 @@ PanelWindow {
             : ""
           color: window.host.status === "error" ? Commons.Color.urgent : window.muted
           font.family: window.family
-          font.pixelSize: Style.font.subtitle
+          font.pixelSize: window.px(Style.font.subtitle)
           wrapMode: Text.Wrap
         }
 
@@ -442,35 +448,35 @@ PanelWindow {
               anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
               spacing: Style.spacing.lg
               Text {
-                Layout.preferredWidth: Style.space(22)
+                Layout.preferredWidth: window.sp(22)
                 textFormat: Text.PlainText
                 text: (trade.index + 1) + "."
                 color: window.muted
                 font.family: window.family
-                font.pixelSize: Style.font.bodySmall
+                font.pixelSize: window.px(Style.font.bodySmall)
               }
               RowLayout {
-                Layout.preferredWidth: Style.space(150)
+                Layout.preferredWidth: window.sp(150)
                 spacing: Style.spacing.sm
-                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency; size: Style.space(26) }
+                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency; size: window.sp(28) }
                 Text {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText
                   text: tradeIcon.visible ? window.amountNumber(trade.modelData) : window.amountText(trade.modelData)
                   color: window.ink
                   font.family: window.family
-                  font.pixelSize: Style.font.title
+                  font.pixelSize: window.px(Style.font.heading)
                   font.bold: true
                   elide: Text.ElideRight
                 }
               }
               Text {
-                Layout.preferredWidth: Style.space(80)
+                Layout.preferredWidth: window.sp(80)
                 textFormat: Text.PlainText
                 text: trade.modelData.currency !== window.host.unit && trade.modelData.chaos >= 0 ? "≈ " + window.priceText(trade.modelData.chaos) : ""
                 color: window.muted
                 font.family: window.family
-                font.pixelSize: Style.font.bodySmall
+                font.pixelSize: window.px(Style.font.bodySmall)
               }
               Text {
                 Layout.fillWidth: true
@@ -478,7 +484,7 @@ PanelWindow {
                 text: window.age(trade.modelData.indexed)
                 color: window.muted
                 font.family: window.family
-                font.pixelSize: Style.font.bodySmall
+                font.pixelSize: window.px(Style.font.bodySmall)
                 horizontalAlignment: Text.AlignRight
               }
             }
@@ -517,8 +523,8 @@ PanelWindow {
               spacing: Style.spacing.lg
 
               Rectangle {
-                implicitWidth: Style.space(12)
-                implicitHeight: Style.space(12)
+                implicitWidth: window.sp(12)
+                implicitHeight: window.sp(12)
                 radius: Math.min(3, Style.cornerRadius)
                 color: row.modelData.enabled ? window.accent : "transparent"
                 border.width: 1.5
@@ -531,7 +537,7 @@ PanelWindow {
                 text: row.modelData.line
                 color: !row.matched ? Util.alpha(window.muted, 0.6) : row.modelData.enabled ? window.ink : window.muted
                 font.family: window.family
-                font.pixelSize: Style.font.subtitle
+                font.pixelSize: window.px(Style.font.subtitle)
                 font.italic: row.modelData.kind === "pseudo"
                 wrapMode: Text.Wrap
               }
@@ -541,7 +547,7 @@ PanelWindow {
                 text: window.kindLabel(row.modelData.kind)
                 color: window.muted
                 font.family: window.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: window.px(Style.font.caption)
               }
               Text {
                 visible: row.modelData.enabled && row.modelData.hasValue && row.modelData.value > 0
@@ -549,7 +555,7 @@ PanelWindow {
                 text: visible ? "≥ " + Commons.I18n.formatNumber(A.minimumFor(row.modelData.value), A.minimumFor(row.modelData.value) % 1 === 0 ? 0 : 1) : ""
                 color: window.accent
                 font.family: window.family
-                font.pixelSize: Style.font.bodySmall
+                font.pixelSize: window.px(Style.font.bodySmall)
               }
             }
           }
@@ -592,7 +598,7 @@ PanelWindow {
             text: modelData.indexOf("help.") === 0 ? window.strings.t(modelData) : modelData
             color: window.accent
             font.family: window.family
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: window.px(Style.font.bodySmall)
           }
         }
         Repeater {
@@ -607,7 +613,7 @@ PanelWindow {
             text: window.strings.t(modelData)
             color: window.muted
             font.family: window.family
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: window.px(Style.font.bodySmall)
             wrapMode: Text.Wrap
           }
         }

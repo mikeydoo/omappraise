@@ -22,7 +22,7 @@ Rectangle {
     text: button.label
     color: Commons.Color.popups.text
     font.family: Style.font.menuFamily
-    font.pixelSize: Style.font.body
+    font.pixelSize: Math.round(Style.font.body * 1.3)
     font.bold: true
   }
   HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

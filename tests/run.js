@@ -336,6 +336,23 @@ Object.assign(tests, {
     }
 })
 
+Object.assign(tests, {
+    "averages listings with a known rate"() {
+        assert.equal(A.averageOf([{ chaos: 10 }, { chaos: 20 }, { chaos: -1 }]), 15)
+        assert.equal(A.averageOf([{ chaos: -1 }]), -1)
+        assert.equal(A.averageOf([]), -1)
+    },
+
+    "keeps only the trade site's own icon paths"() {
+        const real = "/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lNb2RWYWx1ZXMiLCJzY2FsZSI6MX1d/ec48896769/CurrencyModValues.png"
+        assert.equal(A.iconPath("divine", real), real)
+        assert.equal(A.iconPath("divine", "https://example.invalid/x.png"), "")
+        assert.equal(A.iconPath("divine", "/gen/image/../../etc/x.png"), "")
+        assert.equal(A.iconPath("../divine", real), "")
+        assert.equal(A.iconPath("divine", "/gen/image/a b/x.png"), "")
+    }
+})
+
 let failed = 0
 for (const [name, test] of Object.entries(tests)) {
     try {

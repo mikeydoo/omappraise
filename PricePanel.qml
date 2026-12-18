@@ -84,24 +84,29 @@ PanelWindow {
     return strings.t("price." + host.unit).arg(Commons.I18n.formatNumber(chaos, chaos < 10 ? 1 : 0))
   }
 
-  // The same value in exalted, divine and chaos orbs, from poe.ninja's
-  // currency rates; a currency without a rate yet is left out.
-  function allUnitsText(value) {
+  // The averages' three columns, by trade-site id and poe.ninja name.
+  readonly property var averageUnits: [
+    { id: "exalted", name: "Exalted Orb" },
+    { id: "divine", name: "Divine Orb" },
+    { id: "chaos", name: "Chaos Orb" }
+  ]
+
+  // A value in the game's unit, as a number of the named currency, from
+  // poe.ninja's rates; "" before the rate is in.
+  function inCurrency(value, name) {
     if (value < 0) return ""
-    var units = [["Exalted Orb", "price.exalted"], ["Divine Orb", "price.divine"], ["Chaos Orb", "price.chaos"]]
-    var parts = []
-    for (var i = 0; i < units.length; i++) {
-      var rate = units[i][0] === host.rules.unitName ? 1 : (host.currencyChaos[units[i][0]] || 0)
-      if (rate <= 0) continue
-      var amount = value / rate
-      var digits = amount < 1 ? 2 : amount < 10 ? 1 : 0
-      parts.push(strings.t(units[i][1]).arg(Commons.I18n.formatNumber(amount, digits)))
-    }
-    return parts.length > 1 ? parts.join("  ·  ") : ""
+    var rate = name === host.rules.unitName ? 1 : (host.currencyChaos[name] || 0)
+    if (rate <= 0) return ""
+    var amount = value / rate
+    return Commons.I18n.formatNumber(amount, amount < 1 ? 2 : amount < 10 ? 1 : 0)
+  }
+
+  function amountNumber(row) {
+    return Commons.I18n.formatNumber(row.amount, row.amount % 1 === 0 ? 0 : 1)
   }
 
   function amountText(row) {
-    var number = Commons.I18n.formatNumber(row.amount, row.amount % 1 === 0 ? 0 : 1)
+    var number = amountNumber(row)
     if (row.currency === "chaos") return strings.t("price.chaos").arg(number)
     if (row.currency === "exalted") return strings.t("price.exalted").arg(number)
     if (row.currency === "divine") return strings.t("price.divine").arg(number)
@@ -120,6 +125,93 @@ PanelWindow {
   function kindLabel(kind) {
     var known = ["pseudo", "implicit", "crafted", "fractured", "enchant", "augment", "desecrated"]
     return known.indexOf(kind) >= 0 ? strings.t("kind." + kind) : kind
+  }
+
+  // A currency icon, once downloaded; takes no room before.
+  component CurrencyIcon: Image {
+    property string currency: ""
+    readonly property string file: window.host.icons[currency] || ""
+    source: file
+    visible: file !== "" && status === Image.Ready
+    Layout.preferredWidth: visible ? Style.space(20) : 0
+    Layout.preferredHeight: Style.space(20)
+    sourceSize: Qt.size(Style.space(40), Style.space(40))
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+    mipmap: true
+    asynchronous: true
+  }
+
+  // A section's title, with a rule to its end and an optional note.
+  component SectionTitle: RowLayout {
+    id: sectionTitle
+    property string label: ""
+    property string note: ""
+    Layout.fillWidth: true
+    spacing: Style.spacing.lg
+    Text {
+      textFormat: Text.PlainText
+      text: sectionTitle.label
+      color: window.muted
+      font.family: window.family
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      font.capitalization: Font.AllUppercase
+      font.letterSpacing: 1
+    }
+    Rectangle {
+      Layout.fillWidth: true
+      implicitHeight: 1
+      color: Util.alpha(window.muted, 0.35)
+    }
+    Text {
+      visible: text !== ""
+      textFormat: Text.PlainText
+      text: sectionTitle.note
+      color: window.muted
+      font.family: window.family
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  // One row of the averages: where it's from, then the value in each currency.
+  component AverageRow: RowLayout {
+    id: averageRow
+    property string label: ""
+    property real value: -1
+    property bool strong: false
+    Layout.fillWidth: true
+    spacing: Style.spacing.lg
+    Text {
+      Layout.fillWidth: true
+      textFormat: Text.PlainText
+      text: averageRow.label
+      color: window.muted
+      font.family: window.family
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideRight
+    }
+    Repeater {
+      model: window.averageUnits
+      delegate: RowLayout {
+        id: cell
+        required property var modelData
+        readonly property string amount: window.inCurrency(averageRow.value, modelData.name)
+        Layout.preferredWidth: Style.space(84)
+        spacing: Style.spacing.sm
+        CurrencyIcon { currency: cell.modelData.id }
+        Text {
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: cell.amount !== "" ? cell.amount : "–"
+          color: averageRow.strong ? window.ink : window.muted
+          font.family: window.family
+          font.pixelSize: averageRow.strong ? Style.font.title : Style.font.subtitle
+          font.bold: averageRow.strong
+          elide: Text.ElideRight
+        }
+      }
+    }
   }
 
   onVisibleChanged: {
@@ -254,55 +346,138 @@ PanelWindow {
         }
       }
 
-      // poe.ninja's price.
-      Rectangle {
+      // Averages: poe.ninja's price and the listings' mean, in ex, div and c.
+      ColumnLayout {
         Layout.fillWidth: true
-        visible: window.host.quick.found === true
-        implicitHeight: ninjaColumn.implicitHeight + Style.spacing.lg * 2
-        color: window.raised
-        radius: Math.min(4, Style.cornerRadius)
-        ColumnLayout {
-          id: ninjaColumn
-          anchors { fill: parent; margins: Style.spacing.lg }
-          spacing: Style.spacing.sm
-        RowLayout {
-          id: ninjaRow
+        spacing: Style.spacing.md
+        visible: window.host.quick.found === true || window.host.listingAverage >= 0
+
+        SectionTitle {
+          label: window.strings.t("section.averages")
+          note: window.host.item !== null && window.host.item.stackSize > 1 && window.host.quick.found
+            ? window.strings.t("ninja.stack").arg(window.priceText(window.host.quick.chaos * window.host.item.stackSize)) : ""
+        }
+        Rectangle {
           Layout.fillWidth: true
-          Text {
-            textFormat: Text.PlainText
-            text: window.host.quick.from ? window.strings.t("ninja.from") : window.strings.t("ninja.label")
-            color: window.muted
-            font.family: window.family
-            font.pixelSize: Style.font.bodySmall
-          }
-          Item { Layout.fillWidth: true }
-          Text {
-            textFormat: Text.PlainText
-            text: window.host.quick.found ? window.priceText(window.host.quick.chaos) : ""
-            color: window.ink
-            font.family: window.family
-            font.pixelSize: Style.font.heading
-            font.bold: true
-          }
-          Text {
-            visible: window.host.item !== null && window.host.item.stackSize > 1
-            textFormat: Text.PlainText
-            text: visible ? window.strings.t("ninja.stack").arg(window.priceText(window.host.quick.chaos * window.host.item.stackSize)) : ""
-            color: window.muted
-            font.family: window.family
-            font.pixelSize: Style.font.bodySmall
+          implicitHeight: averageRows.implicitHeight + Style.spacing.lg * 2
+          color: window.raised
+          radius: Math.min(4, Style.cornerRadius)
+          ColumnLayout {
+            id: averageRows
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.spacing.lg }
+            spacing: Style.spacing.md
+            AverageRow {
+              visible: window.host.quick.found === true
+              label: window.host.quick.from ? window.strings.t("ninja.from") : window.strings.t("ninja.label")
+              value: window.host.quick.found ? window.host.quick.chaos : -1
+              strong: true
+            }
+            AverageRow {
+              visible: window.host.listingAverage >= 0
+              label: window.strings.tn("average.listings", window.host.listings.length).arg(window.host.listings.length)
+              value: window.host.listingAverage
+              strong: !window.host.quick.found
+            }
           }
         }
-        // One item's price in ex, div and chaos.
+      }
+
+      // The cheapest listings, numbered.
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.spacing.xs
+        visible: window.host.item !== null
+
+        SectionTitle {
+          label: window.strings.t("section.trades")
+          note: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
+        }
+
+        // A sign-in that stopped working, so searches fell back to the
+        // signed-out limits.
         Text {
-          Layout.alignment: Qt.AlignRight
-          visible: text !== ""
+          Layout.fillWidth: true
+          visible: window.host.signInProblem !== ""
           textFormat: Text.PlainText
-          text: window.host.quick.found ? window.allUnitsText(window.host.quick.chaos) : ""
-          color: window.muted
+          text: window.host.signInProblem
+          color: Commons.Color.urgent
           font.family: window.family
           font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.Wrap
         }
+
+        // Progress and problems.
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: window.host.message !== "" ? window.host.message
+            : window.host.status === "copying" ? window.strings.t("status.copying")
+            : window.host.status === "searching" ? window.strings.t("status.searching")
+            : ""
+          color: window.host.status === "error" ? Commons.Color.urgent : window.muted
+          font.family: window.family
+          font.pixelSize: Style.font.subtitle
+          wrapMode: Text.Wrap
+        }
+
+        Repeater {
+          model: window.host.listings
+          delegate: Rectangle {
+            id: trade
+            required property var modelData
+            required property int index
+            Layout.fillWidth: true
+            implicitHeight: tradeRow.implicitHeight + Style.spacing.sm * 2
+            radius: Math.min(4, Style.cornerRadius)
+            color: index % 2 === 0 ? window.raised : "transparent"
+
+            RowLayout {
+              id: tradeRow
+              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
+              spacing: Style.spacing.lg
+              Text {
+                Layout.preferredWidth: Style.space(22)
+                textFormat: Text.PlainText
+                text: (trade.index + 1) + "."
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: Style.font.bodySmall
+              }
+              RowLayout {
+                Layout.preferredWidth: Style.space(150)
+                spacing: Style.spacing.sm
+                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency }
+                Text {
+                  Layout.fillWidth: true
+                  textFormat: Text.PlainText
+                  text: tradeIcon.visible ? window.amountNumber(trade.modelData) : window.amountText(trade.modelData)
+                  color: window.ink
+                  font.family: window.family
+                  font.pixelSize: Style.font.title
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
+              }
+              Text {
+                Layout.preferredWidth: Style.space(80)
+                textFormat: Text.PlainText
+                text: trade.modelData.currency !== window.host.unit && trade.modelData.chaos >= 0 ? "≈ " + window.priceText(trade.modelData.chaos) : ""
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: Style.font.bodySmall
+              }
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.age(trade.modelData.indexed)
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: Style.font.bodySmall
+                horizontalAlignment: Text.AlignRight
+              }
+            }
+          }
         }
       }
 
@@ -312,6 +487,10 @@ PanelWindow {
         spacing: 1
         visible: window.host.filters.length > 0
 
+        SectionTitle {
+          Layout.bottomMargin: Style.spacing.xs
+          label: window.strings.t("section.stats")
+        }
         Repeater {
           model: window.host.filters
           delegate: Rectangle {
@@ -372,91 +551,12 @@ PanelWindow {
         }
       }
 
-      // A sign-in that stopped working, so searches fell back to the
-      // signed-out limits.
-      Text {
-        Layout.fillWidth: true
-        visible: window.host.signInProblem !== ""
-        textFormat: Text.PlainText
-        text: window.host.signInProblem
-        color: Commons.Color.urgent
-        font.family: window.family
-        font.pixelSize: Style.font.bodySmall
-        wrapMode: Text.Wrap
-      }
-
-      // Progress and problems.
-      Text {
-        Layout.fillWidth: true
-        visible: text !== ""
-        textFormat: Text.PlainText
-        text: window.host.message !== "" ? window.host.message
-          : window.host.status === "copying" ? window.strings.t("status.copying")
-          : window.host.status === "searching" ? window.strings.t("status.searching")
-          : ""
-        color: window.host.status === "error" ? Commons.Color.urgent : window.muted
-        font.family: window.family
-        font.pixelSize: Style.font.subtitle
-        wrapMode: Text.Wrap
-      }
-
-      // The cheapest listings.
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 0
-        visible: window.host.listings.length > 0
-        Repeater {
-          model: window.host.listings
-          delegate: RowLayout {
-            required property var modelData
-            Layout.fillWidth: true
-            Layout.topMargin: Style.spacing.xs
-            Layout.bottomMargin: Style.spacing.xs
-            spacing: Style.spacing.xl
-            Text {
-              Layout.preferredWidth: Style.space(150)
-              textFormat: Text.PlainText
-              text: window.amountText(modelData)
-              color: window.ink
-              font.family: window.family
-              font.pixelSize: Style.font.title
-              font.bold: true
-              elide: Text.ElideRight
-            }
-            Text {
-              Layout.preferredWidth: Style.space(70)
-              textFormat: Text.PlainText
-              text: modelData.currency !== window.host.unit && modelData.chaos >= 0 ? "≈ " + window.priceText(modelData.chaos) : ""
-              color: window.muted
-              font.family: window.family
-              font.pixelSize: Style.font.bodySmall
-            }
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: window.age(modelData.indexed)
-              color: window.muted
-              font.family: window.family
-              font.pixelSize: Style.font.bodySmall
-              horizontalAlignment: Text.AlignRight
-            }
-          }
-        }
-      }
-
-      // How many are listed, and what you can do next.
+      // What you can do next.
       RowLayout {
         Layout.fillWidth: true
         visible: window.host.item !== null
         spacing: Style.spacing.lg
-        Text {
-          Layout.fillWidth: true
-          textFormat: Text.PlainText
-          text: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
-          color: window.muted
-          font.family: window.family
-          font.pixelSize: Style.font.bodySmall
-        }
+        Item { Layout.fillWidth: true }
         FooterButton {
           label: window.strings.t("action.search")
           enabled: window.host.status !== "searching"

@@ -39,6 +39,7 @@ Item {
   property var quick: ({ found: false })
   property var filters: []
   property var listings: []
+  property real listingAverage: -1  // The listings' mean, in the game's unit.
   property int total: 0
   property string queryId: ""
 
@@ -50,6 +51,9 @@ Item {
   property real divine: 0           // A Divine Orb, in the game's unit.
   property var currencyChaos: ({})  // Currency name to its worth in the game's unit.
   property var currencyNames: ({})
+  property var currencyImages: ({}) // Currency id to its icon on the trade site.
+  property var icons: ({})          // Currency id to its downloaded icon.
+  property var iconsAsked: ({})
   property real ninjaLoaded: 0
   property string pendingText: ""
   property string sessionId: ""
@@ -98,6 +102,9 @@ Item {
     root.divine = 0
     root.currencyChaos = {}
     root.currencyNames = {}
+    root.currencyImages = {}
+    root.icons = {}
+    root.iconsAsked = {}
     root.ninjaLoaded = 0
     root.pendingText = ""
     loadLeague()
@@ -247,14 +254,45 @@ Item {
   function loadCurrencyNames() {
     cachedDownload("static.json", root.tradeApi + "data/static", 24, function(json) {
       var names = {}
+      var images = {}
       try {
         var groups = JSON.parse(json).result || []
         for (var g = 0; g < groups.length; g++)
-          for (var e = 0; e < (groups[g].entries || []).length; e++)
-            names[groups[g].entries[e].id] = groups[g].entries[e].text
+          for (var e = 0; e < (groups[g].entries || []).length; e++) {
+            var entry = groups[g].entries[e]
+            names[entry.id] = entry.text
+            var image = A.iconPath(entry.id, entry.image)
+            if (image !== "") images[entry.id] = image
+          }
       } catch (e) {}
       root.currencyNames = names
+      root.currencyImages = images
+      fetchIcons(["exalted", "divine", "chaos"])
     })
+  }
+
+  // Currency icons, downloaded once into the cache's icons folder from the
+  // trade site's image server. The id and path were checked by A.iconPath.
+  function fetchIcons(ids) {
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i]
+      var image = root.currencyImages[id]
+      if (!image || root.iconsAsked[id]) continue
+      var asked = Object.assign({}, root.iconsAsked)
+      asked[id] = true
+      root.iconsAsked = asked
+      var script = 'mkdir -p "$1"; f="$1/$2.png"; '
+        + 'if [ ! -s "$f" ]; then curl -fsS --max-time 15 --max-filesize 300000 -A "$4" -o "$f.part" "$3" && mv "$f.part" "$f"; rm -f "$f.part"; fi; '
+        + '[ -s "$f" ] && printf "%s" "$f"'
+      run(["sh", "-c", script, "sh", root.cacheDir + "/icons", id, "https://web.poecdn.com" + image, root.userAgent], "", forThisGame((function(id) {
+        return function(file) {
+          if (String(file).indexOf("/") !== 0) return
+          var next = Object.assign({}, root.icons)
+          next[id] = "file://" + String(file)
+          root.icons = next
+        }
+      })(id)))
+    }
   }
 
   // poe.ninja keeps exchange-traded items (currency, cards, essences) and
@@ -334,6 +372,7 @@ Item {
     root.quick = { found: false }
     root.filters = []
     root.listings = []
+    root.listingAverage = -1
     root.total = 0
     root.queryId = ""
     root.message = ""
@@ -432,6 +471,7 @@ Item {
       return
     }
     root.listings = []
+    root.listingAverage = -1
     root.queryId = ""
     root.message = ""
     root.status = "searching"
@@ -490,6 +530,11 @@ Item {
         })
       }
       root.listings = rows
+      root.listingAverage = A.averageOf(rows)
+      var currencies = []
+      for (var r = 0; r < rows.length; r++)
+        if (currencies.indexOf(rows[r].currency) < 0) currencies.push(rows[r].currency)
+      fetchIcons(currencies)
       root.status = "done"
     }))
   }

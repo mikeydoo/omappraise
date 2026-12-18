@@ -382,11 +382,13 @@ PanelWindow {
         }
       }
 
-      // The cheapest listings, numbered.
+      // The cheapest listings, numbered. Currency and cards priced by
+      // poe.ninja skip the search, and the section with it.
       ColumnLayout {
         Layout.fillWidth: true
         spacing: Style.spacing.xs
-        visible: window.host.item !== null
+        visible: window.host.listings.length > 0 || window.host.message !== "" || window.host.signInProblem !== ""
+          || window.host.status === "copying" || window.host.status === "searching" || window.host.queryId !== ""
 
         SectionTitle {
           label: window.strings.t("section.trades")

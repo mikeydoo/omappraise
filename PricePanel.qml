@@ -130,12 +130,13 @@ PanelWindow {
   // A currency icon, once downloaded; takes no room before.
   component CurrencyIcon: Image {
     property string currency: ""
+    property int size: Style.space(28)
     readonly property string file: window.host.icons[currency] || ""
     source: file
     visible: file !== "" && status === Image.Ready
-    Layout.preferredWidth: visible ? Style.space(20) : 0
-    Layout.preferredHeight: Style.space(20)
-    sourceSize: Qt.size(Style.space(40), Style.space(40))
+    Layout.preferredWidth: visible ? size : 0
+    Layout.preferredHeight: size
+    sourceSize: Qt.size(size * 2, size * 2)
     fillMode: Image.PreserveAspectFit
     smooth: true
     mipmap: true
@@ -197,9 +198,9 @@ PanelWindow {
         id: cell
         required property var modelData
         readonly property string amount: window.inCurrency(averageRow.value, modelData.name)
-        Layout.preferredWidth: Style.space(84)
+        Layout.preferredWidth: Style.space(96)
         spacing: Style.spacing.sm
-        CurrencyIcon { currency: cell.modelData.id }
+        CurrencyIcon { currency: cell.modelData.id; size: Style.space(32) }
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
@@ -451,7 +452,7 @@ PanelWindow {
               RowLayout {
                 Layout.preferredWidth: Style.space(150)
                 spacing: Style.spacing.sm
-                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency }
+                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency; size: Style.space(26) }
                 Text {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText

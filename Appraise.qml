@@ -100,7 +100,6 @@ Item {
     root.currencyNames = {}
     root.ninjaLoaded = 0
     root.pendingText = ""
-    retryTimer.stop()
     loadLeague()
     loadStats()
     loadCurrencyNames()
@@ -191,11 +190,12 @@ Item {
   }
 
   // A file kept in ~/.cache/omappraise for `hours`, downloaded when older.
-  // A failed download falls back to the old copy.
+  // A failed download falls back to the old copy. --fail keeps an error
+  // reply (a 429, a Cloudflare page) from being cached as the data for hours.
   function cachedDownload(name, url, hours, done) {
     var script = 'mkdir -p "$1"; f="$1/$2"; '
       + 'if [ -z "$(find "$f" -mmin -"$4" 2>/dev/null)" ]; then '
-      + 'curl -sS --max-time 30 --compressed -A "$5" -o "$f.part" "$3" && mv "$f.part" "$f"; rm -f "$f.part"; fi; '
+      + 'curl -fsS --max-time 30 --compressed -A "$5" -o "$f.part" "$3" && mv "$f.part" "$f"; rm -f "$f.part"; fi; '
       + 'cat "$f" 2>/dev/null'
     run(["sh", "-c", script, "sh", root.cacheDir, name, url, String(hours * 60), root.userAgent], "", forThisGame(done))
   }
@@ -215,6 +215,7 @@ Item {
       if (chosen !== "") {
         root.league = chosen
         loadNinja()
+        priceWhenReady()
         return
       }
       cachedDownload("leagues.json", root.tradeApi + "data/leagues", 6, function(json) {
@@ -290,10 +291,23 @@ Item {
     for (var j = 0; j < stashTypes.length; j++) fetch("stash/current/item/overview", stashTypes[j])
   }
 
-  Timer { id: retryTimer; interval: 30000; property var action: null; onTriggered: if (action) action() }
+  // Each loader retries on its own timer: with one shared timer, a second
+  // failure replaced the first's retry, and that list never loaded.
+  Component {
+    id: retryComponent
+    Timer {
+      property var action: null
+      property string game: ""
+      interval: 30000
+      running: true
+      onTriggered: {
+        if (action && game === root.game) action()
+        destroy()
+      }
+    }
+  }
   function retryLater(action) {
-    retryTimer.action = action
-    retryTimer.restart()
+    retryComponent.createObject(root, { action: action, game: root.game })
   }
 
   // A session that has expired (logging out of the website ends it) would

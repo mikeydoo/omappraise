@@ -346,7 +346,7 @@ PanelWindow {
         }
       }
 
-      // Averages: poe.ninja's price and the listings' mean, in ex, div and c.
+      // The average price, in ex, div and c: poe.ninja's when it has one.
       ColumnLayout {
         Layout.fillWidth: true
         spacing: Style.spacing.md
@@ -372,11 +372,13 @@ PanelWindow {
               value: window.host.quick.found ? window.host.quick.chaos : -1
               strong: true
             }
+            // poe.ninja has no price for rares and magic items, so those
+            // fall back to the listings' mean.
             AverageRow {
-              visible: window.host.listingAverage >= 0
+              visible: !window.host.quick.found && window.host.listingAverage >= 0
               label: window.strings.tn("average.listings", window.host.listings.length).arg(window.host.listings.length)
               value: window.host.listingAverage
-              strong: !window.host.quick.found
+              strong: true
             }
           }
         }

@@ -54,9 +54,10 @@ The same Ctrl+D works in Path of Exile 2. The bind can tell which game has
 focus, and omappraise then uses PoE 2's own trade site, stats and league, and
 gives prices in exalted orbs (divines once they're worth more than one).
 
-The panel puts the average price first, from poe.ninja and from the cheapest
-listings, in exalted, divine and chaos orbs, then the listings, numbered, and
-the stats the search used.
+The panel puts the average price first, in exalted, divine and chaos orbs:
+poe.ninja's, or for items poe.ninja doesn't price (rares and magic items) the
+mean of the cheapest listings. Then come the listings, numbered, and the stats
+the search used.
 
 | Item | Price from |
 | --- | --- |

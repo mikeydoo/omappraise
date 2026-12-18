@@ -54,6 +54,9 @@ The same Ctrl+D works in Path of Exile 2. The bind can tell which game has
 focus, and omappraise then uses PoE 2's own trade site, stats and league, and
 gives prices in exalted orbs (divines once they're worth more than one).
 
+In both games, a line under the poe.ninja price gives the same value in
+exalted, divine and chaos orbs.
+
 | Item | Price from |
 | --- | --- |
 | Currency, runes, soul cores, essences, idols, fragments, uncut and lineage gems… | poe.ninja |

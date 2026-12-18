@@ -84,6 +84,22 @@ PanelWindow {
     return strings.t("price." + host.unit).arg(Commons.I18n.formatNumber(chaos, chaos < 10 ? 1 : 0))
   }
 
+  // The same value in exalted, divine and chaos orbs, from poe.ninja's
+  // currency rates; a currency without a rate yet is left out.
+  function allUnitsText(value) {
+    if (value < 0) return ""
+    var units = [["Exalted Orb", "price.exalted"], ["Divine Orb", "price.divine"], ["Chaos Orb", "price.chaos"]]
+    var parts = []
+    for (var i = 0; i < units.length; i++) {
+      var rate = units[i][0] === host.rules.unitName ? 1 : (host.currencyChaos[units[i][0]] || 0)
+      if (rate <= 0) continue
+      var amount = value / rate
+      var digits = amount < 1 ? 2 : amount < 10 ? 1 : 0
+      parts.push(strings.t(units[i][1]).arg(Commons.I18n.formatNumber(amount, digits)))
+    }
+    return parts.length > 1 ? parts.join("  ·  ") : ""
+  }
+
   function amountText(row) {
     var number = Commons.I18n.formatNumber(row.amount, row.amount % 1 === 0 ? 0 : 1)
     if (row.currency === "chaos") return strings.t("price.chaos").arg(number)
@@ -242,12 +258,16 @@ PanelWindow {
       Rectangle {
         Layout.fillWidth: true
         visible: window.host.quick.found === true
-        implicitHeight: ninjaRow.implicitHeight + Style.spacing.lg * 2
+        implicitHeight: ninjaColumn.implicitHeight + Style.spacing.lg * 2
         color: window.raised
         radius: Math.min(4, Style.cornerRadius)
+        ColumnLayout {
+          id: ninjaColumn
+          anchors { fill: parent; margins: Style.spacing.lg }
+          spacing: Style.spacing.sm
         RowLayout {
           id: ninjaRow
-          anchors { fill: parent; margins: Style.spacing.lg }
+          Layout.fillWidth: true
           Text {
             textFormat: Text.PlainText
             text: window.host.quick.from ? window.strings.t("ninja.from") : window.strings.t("ninja.label")
@@ -272,6 +292,17 @@ PanelWindow {
             font.family: window.family
             font.pixelSize: Style.font.bodySmall
           }
+        }
+        // One item's price in ex, div and chaos.
+        Text {
+          Layout.alignment: Qt.AlignRight
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: window.host.quick.found ? window.allUnitsText(window.host.quick.chaos) : ""
+          color: window.muted
+          font.family: window.family
+          font.pixelSize: Style.font.bodySmall
+        }
         }
       }
 

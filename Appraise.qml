@@ -547,7 +547,19 @@ Item {
     if (Date.now() - root.ninjaLoaded > 30 * 60 * 1000) loadNinja()
     var ninjaData = Object.keys(root.ninjaBuffer).length > 0 ? root.ninjaBuffer : root.ninja
     root.quick = A.quickPrice(ninjaData, root.item, root.divine, root.rules.unitName)
-    root.filters = A.filtersFor(root.item, root.statIds, root.game).concat(A.propertyFiltersFor(root.item))
+    var baseFilters = A.filtersFor(root.item, root.statIds, root.game)
+    // Signed-out trade API rejects queries with >3-4 filters; cap initial
+    // auto-enabled stats to 3 when not signed in (pseudo totals come first).
+    if (!root.signedIn) {
+      var enabledCount = 0
+      for (var bi = 0; bi < baseFilters.length; bi++) {
+        if (baseFilters[bi].enabled) {
+          enabledCount++
+          if (enabledCount > 3) baseFilters[bi].enabled = false
+        }
+      }
+    }
+    root.filters = baseFilters.concat(A.propertyFiltersFor(root.item))
     // Currency and cards trade in bulk, where poe.ninja's price beats the
     // first few listings, so they don't spend a search.
     if ((root.item.rarity === "Currency" || root.item.rarity === "Divination Card") && root.quick.found) {
@@ -569,6 +581,8 @@ Item {
 
   function applyRollPreset(tolerance) {
     root.rollTolerance = tolerance
+    var maxEnabled = root.signedIn ? 99 : 3
+    var enabledCount = 0
     var next = []
     for (var i = 0; i < root.filters.length; i++) {
       var f = root.filters[i]
@@ -576,7 +590,16 @@ Item {
       delete copy.customMin
       delete copy.customMax
       if (copy.id && !copy.coveredByPseudo && copy.kind !== "property") {
-        copy.enabled = true
+        // Only enable rollable numeric stats (skip unscalable unique text mods)
+        // and stay within GGG's signed-out filter cap when not logged in.
+        if (copy.hasValue && copy.value > 0 && enabledCount < maxEnabled) {
+          copy.enabled = true
+          enabledCount++
+        } else {
+          copy.enabled = false
+        }
+      } else if (copy.enabled) {
+        enabledCount++
       }
       next.push(copy)
     }

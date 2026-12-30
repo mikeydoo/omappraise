@@ -51,7 +51,7 @@ Item {
 
   // What prices it.
   property string league: ""
-  property string tradeStatus: "available"   // From config.json; see A.buildQuery.
+  property string tradeStatus: "securable"   // Instant buyout by default; toggleable in Trades header or config.json.
   property var statIds: null
   property var ninja: ({})
   property var ninjaBuffer: ({})

@@ -410,11 +410,12 @@ Object.assign(tests, {
         assert.ok(props.find(f => f.id === "map.map_revives" && f.enabled && f.value === 2))
         assert.ok(props.find(f => f.id === "map.map_packsize" && !f.enabled && f.value === 9))
 
-        const q = A.buildQuery(ws, props, "available", "poe2").query
+        const q = A.buildQuery(ws, props, "available", "poe2", 0.9, -1, false).query
         assert.equal(q.type, "Waystone (Tier 15)")
         assert.equal(q.filters.type_filters.filters.rarity.option, "rare")
         assert.equal(q.filters.misc_filters.filters.corrupted.option, "false")
         assert.deepEqual(q.filters.map_filters.filters.map_revives, { min: 2 })
+        assert.ok(!("stats" in q))
 
         // Juiced waystone exposes map_iir/pack/bonus unticked (stays within signed-out filter limit) and serializes when enabled.
         const juiced = A.parseItem("Item Class: Waystones\nRarity: Rare\nDoom Path\nWaystone (Tier 15)\n--------\nMonster Level: 79\nRevives Available: 2 (augmented)\nItem Rarity: +85% (augmented)\nPack Size: +24% (augmented)\nWaystone Drop Chance: +180% (augmented)\n--------\nItem Level: 82\n")

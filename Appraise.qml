@@ -701,7 +701,7 @@ Item {
     root.queryId = ""
     root.message = ""
     root.status = "searching"
-    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor, root.rollTolerance))
+    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor, root.rollTolerance, false))
     http("POST", A.searchUrl(root.league, root.game), body, forThisGame(function(response) {
       noteRateLimits(response)
       if (seq !== root.requestSeq) return

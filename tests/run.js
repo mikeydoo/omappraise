@@ -402,26 +402,27 @@ Object.assign(tests, {
         assert.deepEqual(q1.filters.misc_filters.filters.ilvl, { min: 82 })
     },
 
-    "prices PoE 2 waystones with rarity, corruption, revives, and map filters"() {
+    "prices PoE 2 waystones with rarity, corruption, and optional map filters"() {
         const ws = A.parseItem(item("poe2-waystone.txt"))
         assert.equal(ws.mapRevives, 2)
         assert.equal(ws.mapPackSize, 9)
         const props = A.propertyFiltersFor(ws)
-        assert.ok(props.find(f => f.id === "map.map_revives" && f.enabled && f.value === 2))
-        assert.ok(props.find(f => f.id === "map.map_packsize" && !f.enabled && f.value === 9))
+        assert.ok(props.every(f => !f.enabled))
+        assert.ok(props.find(f => f.id === "map.map_revives" && f.value === 2))
+        assert.ok(props.find(f => f.id === "map.map_packsize" && f.value === 9))
 
         const q = A.buildQuery(ws, props, "available", "poe2", 0.9, -1, false).query
         assert.equal(q.type, "Waystone (Tier 15)")
         assert.equal(q.filters.type_filters.filters.rarity.option, "rare")
         assert.equal(q.filters.misc_filters.filters.corrupted.option, "false")
-        assert.deepEqual(q.filters.map_filters.filters.map_revives, { min: 2 })
+        assert.ok(!q.filters.map_filters)
         assert.ok(!("stats" in q))
 
-        // Juiced waystone exposes map_iir/pack/bonus unticked (stays within signed-out filter limit) and serializes when enabled.
+        // Enabling map_iir and map_revives serializes them into map_filters.
         const juiced = A.parseItem("Item Class: Waystones\nRarity: Rare\nDoom Path\nWaystone (Tier 15)\n--------\nMonster Level: 79\nRevives Available: 2 (augmented)\nItem Rarity: +85% (augmented)\nPack Size: +24% (augmented)\nWaystone Drop Chance: +180% (augmented)\n--------\nItem Level: 82\n")
         const jProps = A.propertyFiltersFor(juiced)
-        assert.ok(jProps.find(f => f.id === "map.map_iir" && !f.enabled && f.value === 85))
-        const jEnabled = jProps.map(f => f.id === "map.map_iir" ? Object.assign({}, f, { enabled: true }) : f)
+        assert.ok(jProps.every(f => !f.enabled))
+        const jEnabled = jProps.map(f => (f.id === "map.map_iir" || f.id === "map.map_revives") ? Object.assign({}, f, { enabled: true }) : f)
         const jq = A.buildQuery(juiced, jEnabled, "securable", "poe2").query
         assert.deepEqual(jq.filters.map_filters.filters.map_iir, { min: 76.5 })
         assert.deepEqual(jq.filters.map_filters.filters.map_revives, { min: 2 })

@@ -46,6 +46,10 @@ Item {
   property bool filtersDirty: false
   property real rollFactor: 0.9
   property real rollTolerance: -1   // -1: default min-only; 0: exact; 0.1: ±10%; 0.2: ±20%
+  property string defaultPreset: "default"  // "default" (min 90%), "exact", "strict", "loose"
+  property real panelScale: 1.3
+  property string defaultGameSetting: "poe2"
+  property var userConfig: ({})
   property int rateLimitSeconds: 0
   property string activeRateLimitPolicy: ""
 
@@ -206,22 +210,73 @@ Item {
     Quickshell.execDetached([root.pluginDir + "/bin/omappraise-login-gui"])
   }
 
-  // Pick the default game from config.json ("defaultGame") or the last-used
-  // game on disk so PoE 2 users don't pay a cold-start reload on first Ctrl+D.
+  function signOut() {
+    run([root.pluginDir + "/bin/omappraise-login", "--logout"], "", function() {
+      root.sessionId = ""
+      root.signedIn = false
+      root.signInProblem = ""
+    })
+  }
+
+  function presetToTolerance(preset) {
+    if (preset === "exact") return 0
+    if (preset === "strict") return 0.1
+    if (preset === "loose") return 0.2
+    return -1
+  }
+
+  function applySettingsObject(settings) {
+    if (!settings || typeof settings !== "object") return
+    root.userConfig = settings
+    if (settings.status) root.tradeStatus = A.statusOrDefault(String(settings.status))
+    if (settings.defaultPreset && ["default", "exact", "strict", "loose"].indexOf(String(settings.defaultPreset)) >= 0) {
+      root.defaultPreset = String(settings.defaultPreset)
+    }
+    if (typeof settings.textScale === "number" && settings.textScale >= 0.8 && settings.textScale <= 2.0) {
+      root.panelScale = settings.textScale
+    }
+    if (settings.defaultGame) {
+      root.defaultGameSetting = A.gameFor(String(settings.defaultGame)).id
+    }
+  }
+
+  function updateSetting(key, value) {
+    var next = Object.assign({}, root.userConfig)
+    next[key] = value
+    root.userConfig = next
+    applySettingsObject(next)
+    var home = Quickshell.env("HOME")
+    var script = 'mkdir -p "$1"; f="$1/config.json"; cat > "$f.part" && mv "$f.part" "$f"'
+    run(["sh", "-c", script, "sh", home + "/.config/omappraise"], JSON.stringify(next, null, 2) + "\n", null)
+    if (key === "status" && root.item && root.statIds !== null && root.league !== "") search()
+    if (key === "defaultPreset" && root.item && root.filters.length > 0) {
+      var tol = presetToTolerance(root.defaultPreset)
+      if (tol >= 0) applyRollPreset(tol)
+      else {
+        root.rollTolerance = -1
+        search()
+      }
+    }
+  }
+
+  // Pick the default game and saved preferences from config.json (or last-used
+  // game on disk) so PoE 2 users don't pay a cold-start reload on first Ctrl+D.
   function initDefaultGame() {
     var home = Quickshell.env("HOME")
     var script = 'cfg=$(cat "$1" 2>/dev/null); last=$(cat "$2" 2>/dev/null); printf "%s\\n---OMAPPRAISE---\\n%s" "$last" "$cfg"'
     run(["sh", "-c", script, "sh", home + "/.config/omappraise/config.json", home + "/.cache/omappraise/last-game"], "", function(output) {
-      if (root.initialized) return
       var parts = String(output || "").split("\n---OMAPPRAISE---\n")
       var last = (parts[0] || "").trim()
       var cfg = parts[1] || ""
       var preferred = ""
       try {
         var settings = JSON.parse(cfg)
+        applySettingsObject(settings)
         if (settings && settings.defaultGame) preferred = String(settings.defaultGame)
       } catch (e) {}
       if (!preferred && last) preferred = last
+      if (preferred) root.defaultGameSetting = A.gameFor(preferred).id
+      if (root.initialized) return
       root.initialized = true
       if (preferred && A.gameFor(preferred).id !== root.game) {
         root.game = A.gameFor(preferred).id
@@ -557,9 +612,27 @@ Item {
     var ninjaData = Object.keys(root.ninjaBuffer).length > 0 ? root.ninjaBuffer : root.ninja
     root.quick = A.quickPrice(ninjaData, root.item, root.divine, root.rules.unitName)
     var baseFilters = A.filtersFor(root.item, root.statIds, root.game)
-    // Signed-out trade API rejects queries with >3-4 filters; cap initial
-    // auto-enabled stats to 3 when not signed in (pseudo totals come first).
-    if (!root.signedIn) {
+    var defaultTol = presetToTolerance(root.defaultPreset)
+    // Apply saved default preset (Exact / Strict / Loose) on items that have mods,
+    // except waystones/maps where mods stay unticked by default.
+    if (defaultTol >= 0 && root.item.itemClass !== "Waystones" && root.item.itemClass !== "Maps" && baseFilters.length > 0) {
+      root.rollTolerance = defaultTol
+      var maxEnabled = root.signedIn ? 99 : 3
+      var presetCount = 0
+      for (var pi = 0; pi < baseFilters.length; pi++) {
+        var bf = baseFilters[pi]
+        if (bf.id && !bf.coveredByPseudo) {
+          if (root.signedIn || (bf.hasValue && bf.value > 0 && presetCount < maxEnabled)) {
+            bf.enabled = true
+            presetCount++
+          } else {
+            bf.enabled = false
+          }
+        }
+      }
+    } else if (!root.signedIn) {
+      // Signed-out trade API rejects queries with >3-4 filters; cap initial
+      // auto-enabled stats to 3 when not signed in (pseudo totals come first).
       var enabledCount = 0
       for (var bi = 0; bi < baseFilters.length; bi++) {
         if (baseFilters[bi].enabled) {

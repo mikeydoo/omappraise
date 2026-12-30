@@ -8,6 +8,7 @@ Rectangle {
 
   property string label: ""
   property bool highlighted: false
+  property real textScale: 1.3
   signal activated()
 
   implicitWidth: text.implicitWidth + Style.spacing.controlPaddingX * 2
@@ -29,7 +30,7 @@ Rectangle {
     text: button.label
     color: button.highlighted && button.enabled ? Commons.Color.accent : Commons.Color.popups.text
     font.family: Style.font.menuFamily
-    font.pixelSize: Math.round(Style.font.body * 1.3)
+    font.pixelSize: Math.round(Style.font.body * button.textScale)
     font.bold: true
   }
   HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

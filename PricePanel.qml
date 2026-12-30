@@ -28,8 +28,8 @@ PanelWindow {
   required property var strings
 
   // Everything in the card is drawn this much bigger than the shell's own
-  // sizes, so prices read at a glance over the game.
-  readonly property real textScale: 1.3
+  // sizes, so prices read at a glance over the game (configurable in Settings).
+  readonly property real textScale: host.panelScale
   function px(size) { return Math.round(size * textScale) }
   function sp(size) { return Math.round(Style.space(size) * textScale) }
 
@@ -242,11 +242,41 @@ PanelWindow {
     }
   }
 
+  // A compact selectable pill for the inline settings drawer.
+  component OptionPill: Rectangle {
+    id: pill
+    property string label: ""
+    property bool active: false
+    signal chosen()
+    implicitWidth: pillText.implicitWidth + Style.spacing.md * 2
+    implicitHeight: pillText.implicitHeight + Style.spacing.xs * 2
+    radius: Math.min(4, Style.cornerRadius)
+    color: pillTap.pressed ? Style.pressedFill
+      : pillHover.hovered ? Style.hoverFill
+      : pill.active ? Util.alpha(window.accent, 0.22)
+      : Commons.Color.popups.background
+    border.width: 1
+    border.color: pill.active ? window.accent : Util.alpha(window.muted, 0.35)
+    Text {
+      id: pillText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: pill.label
+      color: pill.active ? window.accent : window.ink
+      font.family: window.family
+      font.pixelSize: window.px(Style.font.caption)
+      font.bold: pill.active
+    }
+    HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { id: pillTap; onTapped: pill.chosen() }
+  }
+
   onVisibleChanged: {
     hovered = false
     everHovered = false
     pinned = false
     helpVisible = false
+    settingsVisible = false
     scroller.contentY = 0
     if (visible) closeTimer.restart()
   }
@@ -259,6 +289,7 @@ PanelWindow {
   property bool hovered: false
   property bool everHovered: false
   property bool helpVisible: false
+  property bool settingsVisible: false
   property bool pinned: false
 
   Timer {
@@ -738,23 +769,190 @@ PanelWindow {
         RowLayout {
           Layout.fillWidth: true
           visible: window.host.item !== null
-          spacing: Style.spacing.lg
+          spacing: Style.spacing.md
+          FooterButton {
+            label: "⚙ " + window.strings.t("action.settings")
+            textScale: window.textScale
+            highlighted: window.settingsVisible
+            onActivated: {
+              window.pin()
+              window.settingsVisible = !window.settingsVisible
+            }
+          }
           FooterButton {
             visible: !window.host.signedIn
             label: window.strings.t("action.signIn")
+            textScale: window.textScale
             onActivated: window.host.launchSignIn()
           }
           Item { Layout.fillWidth: true }
           FooterButton {
             label: window.strings.t("action.search")
+            textScale: window.textScale
             enabled: window.host.status !== "searching" && window.host.rateLimitSeconds === 0
             highlighted: window.host.filtersDirty && enabled
             onActivated: window.host.search()
           }
           FooterButton {
             label: window.strings.t("action.trade")
+            textScale: window.textScale
             enabled: window.host.item !== null && window.host.league !== ""
             onActivated: window.host.openTrade()
+          }
+        }
+
+        // Persistent defaults drawer (saved to ~/.config/omappraise/config.json).
+        Rectangle {
+          Layout.fillWidth: true
+          visible: window.settingsVisible
+          implicitHeight: settingsCol.implicitHeight + Style.spacing.lg * 2
+          radius: Math.min(4, Style.cornerRadius)
+          color: window.raised
+          border.width: 1
+          border.color: Util.alpha(window.muted, 0.35)
+
+          ColumnLayout {
+            id: settingsCol
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.spacing.lg }
+            spacing: Style.spacing.md
+
+            SectionTitle { label: window.strings.t("settings.title") }
+
+            // Default rolls preset
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.spacing.sm
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.strings.t("settings.preset")
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+              }
+              OptionPill {
+                label: window.strings.t("settings.presetMin90")
+                active: window.host.defaultPreset === "default"
+                onChosen: window.host.updateSetting("defaultPreset", "default")
+              }
+              OptionPill {
+                label: window.strings.t("stats.exact")
+                active: window.host.defaultPreset === "exact"
+                onChosen: window.host.updateSetting("defaultPreset", "exact")
+              }
+              OptionPill {
+                label: "±10%"
+                active: window.host.defaultPreset === "strict"
+                onChosen: window.host.updateSetting("defaultPreset", "strict")
+              }
+              OptionPill {
+                label: "±20%"
+                active: window.host.defaultPreset === "loose"
+                onChosen: window.host.updateSetting("defaultPreset", "loose")
+              }
+            }
+
+            // Default trade type
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.spacing.sm
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.strings.t("settings.trade")
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+              }
+              OptionPill {
+                label: window.strings.t("trades.buyout")
+                active: window.host.tradeStatus === "securable"
+                onChosen: window.host.updateSetting("status", "securable")
+              }
+              OptionPill {
+                label: window.strings.t("trades.all")
+                active: window.host.tradeStatus === "available"
+                onChosen: window.host.updateSetting("status", "available")
+              }
+              OptionPill {
+                label: window.strings.t("settings.tradeOnline")
+                active: window.host.tradeStatus === "online"
+                onChosen: window.host.updateSetting("status", "online")
+              }
+            }
+
+            // Startup game
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.spacing.sm
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.strings.t("settings.game")
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+              }
+              OptionPill {
+                label: "PoE 2"
+                active: window.host.defaultGameSetting === "poe2"
+                onChosen: window.host.updateSetting("defaultGame", "poe2")
+              }
+              OptionPill {
+                label: "PoE 1"
+                active: window.host.defaultGameSetting === "poe1"
+                onChosen: window.host.updateSetting("defaultGame", "poe1")
+              }
+            }
+
+            // Panel size
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.spacing.sm
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.strings.t("settings.scale")
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+              }
+              Repeater {
+                model: [1.0, 1.15, 1.3, 1.5]
+                delegate: OptionPill {
+                  required property var modelData
+                  label: modelData + "×"
+                  active: Math.abs(window.host.panelScale - modelData) < 0.01
+                  onChosen: window.host.updateSetting("textScale", modelData)
+                }
+              }
+            }
+
+            // Account sign in / sign out
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.spacing.sm
+              Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: window.strings.t("settings.account") + " · " + (window.host.signedIn ? window.strings.t("settings.signedIn") : window.strings.t("settings.signedOut"))
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+              }
+              OptionPill {
+                visible: !window.host.signedIn
+                label: window.strings.t("action.signIn")
+                active: true
+                onChosen: window.host.launchSignIn()
+              }
+              OptionPill {
+                visible: window.host.signedIn
+                label: window.strings.t("action.signOut")
+                active: false
+                onChosen: window.host.signOut()
+              }
+            }
           }
         }
 

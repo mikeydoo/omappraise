@@ -597,9 +597,9 @@ Item {
       delete copy.customMin
       delete copy.customMax
       if (copy.id && !copy.coveredByPseudo && copy.kind !== "property") {
-        // Only enable rollable numeric stats (skip unscalable unique text mods)
-        // and stay within GGG's signed-out filter cap when not logged in.
-        if (copy.hasValue && copy.value > 0 && enabledCount < maxEnabled) {
+        // When signed in, select all matched mods; when signed out, keep only
+        // up to 3 numeric rolls so GGG doesn't reject the query as too complex.
+        if (root.signedIn || (copy.hasValue && copy.value > 0 && enabledCount < maxEnabled)) {
           copy.enabled = true
           enabledCount++
         } else {

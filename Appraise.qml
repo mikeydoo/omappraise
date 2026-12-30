@@ -40,6 +40,7 @@ Item {
   property var filters: []
   property var listings: []
   property real listingAverage: -1  // The listings' median, in the game's unit.
+  property int sameSellerCount: 0
   property int total: 0
   property string queryId: ""
   property bool filtersDirty: false
@@ -478,6 +479,7 @@ Item {
     root.filters = []
     root.listings = []
     root.listingAverage = -1
+    root.sameSellerCount = 0
     root.total = 0
     root.queryId = ""
     root.message = ""
@@ -545,7 +547,7 @@ Item {
     if (Date.now() - root.ninjaLoaded > 30 * 60 * 1000) loadNinja()
     var ninjaData = Object.keys(root.ninjaBuffer).length > 0 ? root.ninjaBuffer : root.ninja
     root.quick = A.quickPrice(ninjaData, root.item, root.divine, root.rules.unitName)
-    root.filters = A.filtersFor(root.item, root.statIds, root.game)
+    root.filters = A.filtersFor(root.item, root.statIds, root.game).concat(A.propertyFiltersFor(root.item))
     // Currency and cards trade in bulk, where poe.ninja's price beats the
     // first few listings, so they don't spend a search.
     if ((root.item.rarity === "Currency" || root.item.rarity === "Divination Card") && root.quick.found) {
@@ -570,16 +572,57 @@ Item {
     var next = []
     for (var i = 0; i < root.filters.length; i++) {
       var f = root.filters[i]
-      if (f.id && !f.coveredByPseudo) {
-        var copy = Object.assign({}, f)
+      var copy = Object.assign({}, f)
+      delete copy.customMin
+      delete copy.customMax
+      if (copy.id && !copy.coveredByPseudo && copy.kind !== "property") {
         copy.enabled = true
-        next.push(copy)
-      } else {
-        next.push(f)
       }
+      next.push(copy)
     }
     root.filters = next
     search()
+  }
+
+  function clearFilters() {
+    root.rollTolerance = -1
+    var next = []
+    for (var i = 0; i < root.filters.length; i++) {
+      var copy = Object.assign({}, root.filters[i])
+      copy.enabled = false
+      delete copy.customMin
+      delete copy.customMax
+      next.push(copy)
+    }
+    root.filters = next
+    root.filtersDirty = true
+  }
+
+  function nudgeFilter(index, direction) {
+    if (index < 0 || index >= root.filters.length) return
+    var f = root.filters[index]
+    if (!f.id || !f.hasValue || !(f.value > 0)) return
+    var b = A.filterBounds(f, root.rollTolerance, root.rollFactor)
+    var step = f.minOnly ? 1 : (f.value >= 100 ? 5 : f.value >= 20 ? 1 : 0.5)
+    var delta = direction > 0 ? step : -step
+    var round = function(v) { return f.minOnly ? Math.max(1, Math.round(v)) : Math.max(0, Math.round(v * 10) / 10) }
+    var next = root.filters.slice()
+    var copy = Object.assign({}, f)
+    copy.enabled = true
+    copy.customMin = round(b.min + delta)
+    if (typeof b.max === "number") {
+      copy.customMax = Math.max(copy.customMin, round(b.max + delta))
+    } else {
+      delete copy.customMax
+    }
+    next[index] = copy
+    root.filters = next
+    root.filtersDirty = true
+  }
+
+  function toggleTradeStatus() {
+    root.tradeStatus = root.tradeStatus === "securable" ? "available" : "securable"
+    if (root.item && root.statIds !== null && root.league !== "") search()
   }
 
   function remainingWaitSeconds(policy) {
@@ -654,6 +697,7 @@ Item {
     root.filtersDirty = false
     root.listings = []
     root.listingAverage = -1
+    root.sameSellerCount = 0
     root.queryId = ""
     root.message = ""
     root.status = "searching"
@@ -718,20 +762,32 @@ Item {
       }
       var results = parsed.result || []
       var rows = []
+      var sellerCounts = {}
       for (var i = 0; i < results.length; i++) {
         var listing = results[i] && results[i].listing
         if (!listing || !listing.price) continue
         var currency = String(listing.price.currency || "")
         var amount = Number(listing.price.amount) || 0
         var each = currency === root.unit ? 1 : (root.currencyChaos[root.currencyNames[currency]] || -1)
+        var seller = String((listing.account && listing.account.name) || "")
+        if (seller) sellerCounts[seller] = (sellerCounts[seller] || 0) + 1
         rows.push({
           amount: amount,
           currency: currency,
           currencyName: String(root.currencyNames[currency] || currency),
           chaos: each < 0 ? -1 : each * amount,
-          indexed: String(listing.indexed || "")
+          indexed: String(listing.indexed || ""),
+          seller: seller,
+          sellerCount: 0
         })
       }
+      var maxSame = 0
+      for (var s = 0; s < rows.length; s++) {
+        var count = rows[s].seller ? (sellerCounts[rows[s].seller] || 0) : 0
+        rows[s].sellerCount = count
+        if (count > maxSame) maxSame = count
+      }
+      root.sameSellerCount = maxSame
       root.listings = rows
       root.listingAverage = A.averageOf(rows)
       var currencies = []

@@ -142,15 +142,15 @@ PanelWindow {
     return Commons.I18n.formatNumber(v, v % 1 === 0 ? 0 : 1)
   }
 
-  function formatBounds(value) {
-    var b = A.boundsFor(value, window.host.rollTolerance, window.host.rollFactor)
+  function formatBounds(filter) {
+    var b = A.filterBounds(filter, window.host.rollTolerance, window.host.rollFactor)
     if (b.max === undefined) return "≥ " + formatNum(b.min)
     if (b.min === b.max) return "= " + formatNum(b.min)
     return formatNum(b.min) + "–" + formatNum(b.max)
   }
 
   function kindLabel(kind) {
-    var known = ["pseudo", "implicit", "crafted", "fractured", "enchant", "augment", "desecrated"]
+    var known = ["pseudo", "implicit", "crafted", "fractured", "enchant", "augment", "desecrated", "property"]
     return known.indexOf(kind) >= 0 ? strings.t("kind." + kind) : kind
   }
 
@@ -379,6 +379,11 @@ PanelWindow {
               if (!item) return ""
               var parts = []
               if (item.name) parts.push(item.baseType)
+              if (item.dps > 0) parts.push(window.formatNum(item.dps) + " DPS")
+              if (item.armour > 0) parts.push(item.armour + " AR")
+              if (item.evasion > 0) parts.push(item.evasion + " EV")
+              if (item.energyShield > 0) parts.push(item.energyShield + " ES")
+              if (item.sockets > 0) parts.push(item.sockets + "S")
               if (item.itemLevel > 0) parts.push(window.strings.t("item.level").arg(item.itemLevel))
               if (item.corrupted) parts.push(window.strings.t("item.corrupted"))
               return parts.join("  ·  ")
@@ -437,9 +442,49 @@ PanelWindow {
           visible: window.host.listings.length > 0 || window.host.message !== "" || window.host.signInProblem !== ""
             || window.host.status === "copying" || window.host.status === "searching" || window.host.queryId !== ""
 
-          SectionTitle {
-            label: window.strings.t("section.trades")
-            note: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.spacing.md
+            SectionTitle {
+              Layout.fillWidth: true
+              label: window.strings.t("section.trades")
+              note: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
+            }
+            Rectangle {
+              id: buyoutPill
+              readonly property bool buyoutOnly: window.host.tradeStatus === "securable"
+              readonly property bool canToggle: window.host.status !== "searching" && window.host.rateLimitSeconds === 0
+              implicitWidth: buyoutText.implicitWidth + Style.spacing.md * 2
+              implicitHeight: buyoutText.implicitHeight + Style.spacing.xs * 2
+              radius: Math.min(4, Style.cornerRadius)
+              color: buyoutHover.hovered && canToggle ? Style.hoverFill : buyoutOnly ? Util.alpha(window.accent, 0.22) : window.raised
+              border.width: 1
+              border.color: buyoutOnly ? window.accent : Util.alpha(window.muted, 0.35)
+              opacity: canToggle ? 1 : 0.45
+              Text {
+                id: buyoutText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: buyoutPill.buyoutOnly ? window.strings.t("trades.buyout") : window.strings.t("trades.all")
+                color: buyoutPill.buyoutOnly ? window.accent : window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+                font.bold: true
+              }
+              HoverHandler { id: buyoutHover; cursorShape: buyoutPill.canToggle ? Qt.PointingHandCursor : Qt.ArrowCursor }
+              TapHandler { enabled: buyoutPill.canToggle; onTapped: window.host.toggleTradeStatus() }
+            }
+          }
+
+          // Warning when 3+ of the cheapest listings come from the same seller.
+          Text {
+            Layout.fillWidth: true
+            visible: window.host.sameSellerCount >= 3
+            textFormat: Text.PlainText
+            text: "⚠ " + window.strings.t("trades.sameSeller").arg(window.host.sameSellerCount)
+            color: Commons.Color.urgent
+            font.family: window.family
+            font.pixelSize: window.px(Style.font.caption)
           }
 
           // A sign-in that stopped working, so searches fell back to the
@@ -520,8 +565,8 @@ PanelWindow {
                 Text {
                   Layout.fillWidth: true
                   textFormat: Text.PlainText
-                  text: window.age(trade.modelData.indexed)
-                  color: window.muted
+                  text: (trade.modelData.sellerCount >= 2 ? trade.modelData.sellerCount + "×  ·  " : "") + window.age(trade.modelData.indexed)
+                  color: trade.modelData.sellerCount >= 3 ? Commons.Color.urgent : window.muted
                   font.family: window.family
                   font.pixelSize: window.px(Style.font.bodySmall)
                   horizontalAlignment: Text.AlignRight
@@ -588,19 +633,36 @@ PanelWindow {
                   font.family: window.family
                   font.pixelSize: window.px(Style.font.caption)
                 }
-                Text {
+                Rectangle {
                   visible: row.modelData.enabled && row.modelData.hasValue && row.modelData.value > 0
-                  textFormat: Text.PlainText
-                  text: visible ? window.formatBounds(row.modelData.value) : ""
-                  color: window.accent
-                  font.family: window.family
-                  font.pixelSize: window.px(Style.font.bodySmall)
+                  implicitWidth: boundText.implicitWidth + Style.spacing.sm * 2
+                  implicitHeight: boundText.implicitHeight + Style.spacing.xxs * 2
+                  radius: Math.min(3, Style.cornerRadius)
+                  color: boundHover.hovered ? Style.hoverFill : "transparent"
+                  Text {
+                    id: boundText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: parent.visible ? window.formatBounds(row.modelData) : ""
+                    color: window.accent
+                    font.family: window.family
+                    font.pixelSize: window.px(Style.font.bodySmall)
+                  }
+                  HoverHandler { id: boundHover; cursorShape: Qt.SizeVerCursor }
+                  WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: function(event) {
+                      if (event.angleDelta.y === 0) return
+                      window.host.nudgeFilter(row.index, event.angleDelta.y > 0 ? 1 : -1)
+                      event.accepted = true
+                    }
+                  }
                 }
               }
             }
           }
 
-          // Quick roll-range presets: select all rolls and search with ± bounds.
+          // Quick roll-range presets + clear button.
           RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: Style.spacing.md
@@ -641,6 +703,27 @@ PanelWindow {
                 HoverHandler { id: presetHover; cursorShape: presetBtn.canRun ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { id: presetTap; enabled: presetBtn.canRun; onTapped: window.host.applyRollPreset(presetBtn.modelData.tolerance) }
               }
+            }
+            Rectangle {
+              id: clearBtn
+              implicitWidth: clearText.implicitWidth + Style.spacing.lg * 2
+              implicitHeight: clearText.implicitHeight + Style.spacing.sm * 2
+              radius: Math.min(4, Style.cornerRadius)
+              color: clearTap.pressed ? Style.pressedFill : clearHover.hovered ? Style.hoverFill : window.raised
+              border.width: 1
+              border.color: Util.alpha(window.muted, 0.35)
+              Text {
+                id: clearText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: window.strings.t("stats.none")
+                color: window.muted
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.bodySmall)
+                font.bold: true
+              }
+              HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+              TapHandler { id: clearTap; onTapped: window.host.clearFilters() }
             }
           }
         }

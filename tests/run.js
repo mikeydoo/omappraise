@@ -364,6 +364,44 @@ Object.assign(tests, {
         assert.deepEqual(qLoose.stats[0].filters[0].value, { min: 51.2, max: 76.8 })
     },
 
+    "parses weapon DPS, armour defences, sockets, and builds equipment filters"() {
+        const bow = A.parseItem(item("poe2-crossbow.txt"))
+        assert.equal(bow.pdps, 259)
+        assert.equal(bow.dps, 259)
+        assert.equal(bow.sockets, 2)
+
+        const props = A.propertyFiltersFor(bow)
+        assert.ok(props.every(f => !f.enabled))
+        assert.ok(props.some(f => f.id === "equip.dps" && f.value === 259))
+        assert.ok(props.some(f => f.id === "prop.sockets" && f.value === 2))
+        assert.ok(props.some(f => f.id === "prop.ilvl" && f.value === 80))
+
+        // Enabling DPS, sockets, and ilvl puts them in PoE 2 equipment_filters / type_filters.
+        const enabled = props.map(f => Object.assign({}, f, { enabled: true }))
+        const q2 = A.buildQuery(bow, enabled, "securable", "poe2", 0.9, 0.1).query
+        assert.equal(q2.status.option, "securable")
+        assert.deepEqual(q2.filters.equipment_filters.filters.dps, { min: 233.1, max: 284.9 })
+        assert.deepEqual(q2.filters.equipment_filters.filters.rune_sockets, { min: 2 })
+        assert.deepEqual(q2.filters.type_filters.filters.ilvl, { min: 80 })
+        assert.equal(q2.stats[0].filters.length, 0)
+
+        // Multi-element weapon + armour defences + PoE 1 filter groups + customMin/customMax.
+        const chest = A.parseItem("Item Class: Body Armours\nRarity: Rare\nSoul Shroud\nExpert Waxed Jacket\n--------\nArmour: 620 (augmented)\nEvasion Rating: 480 (augmented)\nEnergy Shield: 310 (augmented)\n--------\nSockets: R-G-B-B G\n--------\nItem Level: 82\n")
+        assert.equal(chest.armour, 620)
+        assert.equal(chest.evasion, 480)
+        assert.equal(chest.energyShield, 310)
+        assert.equal(chest.sockets, 5)
+        const chestFilters = A.propertyFiltersFor(chest).map(f => Object.assign({}, f, { enabled: true }))
+        chestFilters[0].customMin = 600
+        chestFilters[0].customMax = 650
+        const q1 = A.buildQuery(chest, chestFilters, "available", "poe1").query
+        assert.deepEqual(q1.filters.armour_filters.filters.ar, { min: 600, max: 650 })
+        assert.deepEqual(q1.filters.armour_filters.filters.ev, { min: 432 })
+        assert.deepEqual(q1.filters.armour_filters.filters.es, { min: 279 })
+        assert.deepEqual(q1.filters.socket_filters.filters.sockets, { min: 5 })
+        assert.deepEqual(q1.filters.misc_filters.filters.ilvl, { min: 82 })
+    },
+
     "keeps only the trade site's own icon paths"() {
         const real = "/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lNb2RWYWx1ZXMiLCJzY2FsZSI6MX1d/ec48896769/CurrencyModValues.png"
         assert.equal(A.iconPath("divine", real), real)

@@ -346,15 +346,22 @@ Object.assign(tests, {
         assert.equal(A.averageOf([]), -1)
     },
 
-    "supports configurable roll threshold factor"() {
+    "supports configurable roll threshold factor and ± bounds"() {
         assert.equal(A.minimumFor(100), 90)
         assert.equal(A.minimumFor(100, 0.8), 80)
         assert.equal(A.minimumFor(100, 1.0), 100)
+        assert.deepEqual(A.boundsFor(61, -1, 0.9), { min: 54.9 })
+        assert.deepEqual(A.boundsFor(61, 0), { min: 61, max: 61 })
+        assert.deepEqual(A.boundsFor(61, 0.1), { min: 54.9, max: 67.1 })
+        assert.deepEqual(A.boundsFor(61, 0.2), { min: 48.8, max: 73.2 })
         const ring = A.parseItem(item("rare-ring.txt"))
-        const q80 = A.buildQuery(ring, A.filtersFor(ring, ids), "available", "poe1", 0.8).query
-        assert.deepEqual(q80.stats[0].filters[0].value, { min: 51.2 })
-        const q100 = A.buildQuery(ring, A.filtersFor(ring, ids), "available", "poe1", 1.0).query
-        assert.deepEqual(q100.stats[0].filters[0].value, { min: 64 })
+        const filters = A.filtersFor(ring, ids)
+        const qExact = A.buildQuery(ring, filters, "available", "poe1", 0.9, 0).query
+        assert.deepEqual(qExact.stats[0].filters[0].value, { min: 64, max: 64 })
+        const qStrict = A.buildQuery(ring, filters, "available", "poe1", 0.9, 0.1).query
+        assert.deepEqual(qStrict.stats[0].filters[0].value, { min: 57.6, max: 70.4 })
+        const qLoose = A.buildQuery(ring, filters, "available", "poe1", 0.9, 0.2).query
+        assert.deepEqual(qLoose.stats[0].filters[0].value, { min: 51.2, max: 76.8 })
     },
 
     "keeps only the trade site's own icon paths"() {

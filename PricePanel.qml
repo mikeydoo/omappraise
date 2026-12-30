@@ -138,9 +138,15 @@ PanelWindow {
     return isFinite(ms) && ms >= 3 * 24 * 60 * 60 * 1000
   }
 
-  function rollLabel(factor) {
-    if (factor >= 0.999) return strings.t("stats.rollExact")
-    return strings.t("stats.rollMin").arg(Math.round(factor * 100))
+  function formatNum(v) {
+    return Commons.I18n.formatNumber(v, v % 1 === 0 ? 0 : 1)
+  }
+
+  function formatBounds(value) {
+    var b = A.boundsFor(value, window.host.rollTolerance, window.host.rollFactor)
+    if (b.max === undefined) return "≥ " + formatNum(b.min)
+    if (b.min === b.max) return "= " + formatNum(b.min)
+    return formatNum(b.min) + "–" + formatNum(b.max)
   }
 
   function kindLabel(kind) {
@@ -531,35 +537,9 @@ PanelWindow {
           spacing: 1
           visible: window.host.filters.length > 0
 
-          RowLayout {
-            Layout.fillWidth: true
+          SectionTitle {
             Layout.bottomMargin: Style.spacing.xs
-            spacing: Style.spacing.lg
-            SectionTitle {
-              Layout.fillWidth: true
-              label: window.strings.t("section.stats")
-            }
-            Rectangle {
-              id: rollPill
-              implicitWidth: rollPillText.implicitWidth + Style.spacing.md * 2
-              implicitHeight: rollPillText.implicitHeight + Style.spacing.xs * 2
-              radius: Math.min(4, Style.cornerRadius)
-              color: rollPillHover.hovered ? Style.hoverFill : window.raised
-              border.width: 1
-              border.color: Util.alpha(window.accent, 0.5)
-              Text {
-                id: rollPillText
-                anchors.centerIn: parent
-                textFormat: Text.PlainText
-                text: window.rollLabel(window.host.rollFactor)
-                color: window.accent
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.caption)
-                font.bold: true
-              }
-              HoverHandler { id: rollPillHover; cursorShape: Qt.PointingHandCursor }
-              TapHandler { onTapped: window.host.cycleRollFactor() }
-            }
+            label: window.strings.t("section.stats")
           }
           Repeater {
             model: window.host.filters
@@ -610,13 +590,56 @@ PanelWindow {
                 }
                 Text {
                   visible: row.modelData.enabled && row.modelData.hasValue && row.modelData.value > 0
-                  readonly property real minVal: A.minimumFor(row.modelData.value, window.host.rollFactor)
                   textFormat: Text.PlainText
-                  text: visible ? "≥ " + Commons.I18n.formatNumber(minVal, minVal % 1 === 0 ? 0 : 1) : ""
+                  text: visible ? window.formatBounds(row.modelData.value) : ""
                   color: window.accent
                   font.family: window.family
                   font.pixelSize: window.px(Style.font.bodySmall)
                 }
+              }
+            }
+          }
+
+          // Quick roll-range presets: select all rolls and search with ± bounds.
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: Style.spacing.md
+            spacing: Style.spacing.md
+            Repeater {
+              model: [
+                { key: "stats.exact", tolerance: 0 },
+                { key: "stats.strict", tolerance: 0.1 },
+                { key: "stats.loose", tolerance: 0.2 }
+              ]
+              delegate: Rectangle {
+                id: presetBtn
+                required property var modelData
+                readonly property bool active: Math.abs(window.host.rollTolerance - modelData.tolerance) < 0.001
+                readonly property bool canRun: window.host.status !== "searching" && window.host.rateLimitSeconds === 0
+                Layout.fillWidth: true
+                implicitHeight: presetText.implicitHeight + Style.spacing.sm * 2
+                radius: Math.min(4, Style.cornerRadius)
+                color: !canRun ? window.raised
+                  : presetTap.pressed ? Style.pressedFill
+                  : presetHover.hovered ? Style.hoverFill
+                  : active ? Util.alpha(window.accent, 0.22)
+                  : window.raised
+                border.width: 1
+                border.color: active ? window.accent : Util.alpha(window.muted, 0.35)
+                opacity: canRun ? 1 : 0.45
+
+                Text {
+                  id: presetText
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: window.strings.t(presetBtn.modelData.key)
+                  color: presetBtn.active ? window.accent : window.ink
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.bodySmall)
+                  font.bold: true
+                }
+                HoverHandler { id: presetHover; cursorShape: presetBtn.canRun ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                TapHandler { id: presetTap; enabled: presetBtn.canRun; onTapped: window.host.applyRollPreset(presetBtn.modelData.tolerance) }
               }
             }
           }

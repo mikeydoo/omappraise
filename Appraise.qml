@@ -44,6 +44,7 @@ Item {
   property string queryId: ""
   property bool filtersDirty: false
   property real rollFactor: 0.9
+  property real rollTolerance: -1   // -1: default min-only; 0: exact; 0.1: ±10%; 0.2: ±20%
   property int rateLimitSeconds: 0
   property string activeRateLimitPolicy: ""
 
@@ -481,6 +482,7 @@ Item {
     root.queryId = ""
     root.message = ""
     root.filtersDirty = false
+    root.rollTolerance = -1
     stopRateLimitCountdown()
   }
 
@@ -563,9 +565,21 @@ Item {
     root.filtersDirty = true
   }
 
-  function cycleRollFactor() {
-    root.rollFactor = root.rollFactor === 0.9 ? 0.8 : root.rollFactor === 0.8 ? 1.0 : 0.9
-    if (root.filters.length > 0) root.filtersDirty = true
+  function applyRollPreset(tolerance) {
+    root.rollTolerance = tolerance
+    var next = []
+    for (var i = 0; i < root.filters.length; i++) {
+      var f = root.filters[i]
+      if (f.id && !f.coveredByPseudo) {
+        var copy = Object.assign({}, f)
+        copy.enabled = true
+        next.push(copy)
+      } else {
+        next.push(f)
+      }
+    }
+    root.filters = next
+    search()
   }
 
   function remainingWaitSeconds(policy) {
@@ -643,7 +657,7 @@ Item {
     root.queryId = ""
     root.message = ""
     root.status = "searching"
-    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor))
+    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor, root.rollTolerance))
     http("POST", A.searchUrl(root.league, root.game), body, forThisGame(function(response) {
       noteRateLimits(response)
       if (seq !== root.requestSeq) return
@@ -732,7 +746,7 @@ Item {
   // alike, rather than on the last search, which may predate a change.
   function openTrade() {
     if (!root.item || root.league === "") return
-    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor), root.game)])
+    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor, root.rollTolerance), root.game)])
   }
 
   // ---- Placement ---------------------------------------------------------------

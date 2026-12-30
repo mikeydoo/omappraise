@@ -339,8 +339,22 @@ Object.assign(tests, {
 Object.assign(tests, {
     "averages listings with a known rate"() {
         assert.equal(A.averageOf([{ chaos: 10 }, { chaos: 20 }, { chaos: -1 }]), 15)
+        assert.equal(A.averageOf([{ chaos: 1 }, { chaos: 10 }, { chaos: 12 }, { chaos: 14 }, { chaos: 500 }]), 12)
+        assert.equal(A.averageOf([{ chaos: 1 }, { chaos: 10 }, { chaos: 14 }, { chaos: 500 }]), 12)
+        assert.equal(A.averageOf([{ chaos: 42 }]), 42)
         assert.equal(A.averageOf([{ chaos: -1 }]), -1)
         assert.equal(A.averageOf([]), -1)
+    },
+
+    "supports configurable roll threshold factor"() {
+        assert.equal(A.minimumFor(100), 90)
+        assert.equal(A.minimumFor(100, 0.8), 80)
+        assert.equal(A.minimumFor(100, 1.0), 100)
+        const ring = A.parseItem(item("rare-ring.txt"))
+        const q80 = A.buildQuery(ring, A.filtersFor(ring, ids), "available", "poe1", 0.8).query
+        assert.deepEqual(q80.stats[0].filters[0].value, { min: 51.2 })
+        const q100 = A.buildQuery(ring, A.filtersFor(ring, ids), "available", "poe1", 1.0).query
+        assert.deepEqual(q100.stats[0].filters[0].value, { min: 64 })
     },
 
     "keeps only the trade site's own icon paths"() {

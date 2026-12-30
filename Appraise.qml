@@ -39,15 +39,20 @@ Item {
   property var quick: ({ found: false })
   property var filters: []
   property var listings: []
-  property real listingAverage: -1  // The listings' mean, in the game's unit.
+  property real listingAverage: -1  // The listings' median, in the game's unit.
   property int total: 0
   property string queryId: ""
+  property bool filtersDirty: false
+  property real rollFactor: 0.9
+  property int rateLimitSeconds: 0
+  property string activeRateLimitPolicy: ""
 
   // What prices it.
   property string league: ""
   property string tradeStatus: "available"   // From config.json; see A.buildQuery.
   property var statIds: null
   property var ninja: ({})
+  property var ninjaBuffer: ({})
   property real divine: 0           // A Divine Orb, in the game's unit.
   property var currencyChaos: ({})  // Currency name to its worth in the game's unit.
   property var currencyNames: ({})
@@ -60,6 +65,9 @@ Item {
   property bool signedIn: false
   property string signInProblem: ""
   property var blockedUntil: ({})   // By the trade site's rate-limit policy.
+  property int requestSeq: 0
+  property var gameCache: ({})
+  property bool initialized: false
 
   // Where the panel goes: the cursor and its monitor, in Hyprland's layout.
   property var targetScreen: null
@@ -90,26 +98,67 @@ Item {
     }
   }
 
-  // Switches to the other game's league, stats and prices. A price check
-  // started before they're in waits for them (see checkText).
+  // Switches to the other game's league, stats and prices, keeping each game's
+  // loaded data in memory so switching back doesn't reload everything.
   function useGame(id) {
     id = A.gameFor(id).id
-    if (id === root.game) return
+    root.initialized = true
+    if (id === root.game) {
+      if (root.league === "") loadLeague()
+      if (root.statIds === null) loadStats()
+      if (Object.keys(root.currencyNames).length === 0) loadCurrencyNames()
+      return
+    }
+    var cache = Object.assign({}, root.gameCache)
+    cache[root.game] = {
+      league: root.league,
+      statIds: root.statIds,
+      ninja: root.ninja,
+      ninjaBuffer: root.ninjaBuffer,
+      divine: root.divine,
+      currencyChaos: root.currencyChaos,
+      currencyNames: root.currencyNames,
+      currencyImages: root.currencyImages,
+      icons: root.icons,
+      iconsAsked: root.iconsAsked,
+      ninjaLoaded: root.ninjaLoaded
+    }
+    root.gameCache = cache
     root.game = id
-    root.league = ""
-    root.statIds = null
-    root.ninja = {}
-    root.divine = 0
-    root.currencyChaos = {}
-    root.currencyNames = {}
-    root.currencyImages = {}
-    root.icons = {}
-    root.iconsAsked = {}
-    root.ninjaLoaded = 0
+    root.requestSeq++
     root.pendingText = ""
-    loadLeague()
-    loadStats()
-    loadCurrencyNames()
+    ninjaFlushTimer.stop()
+    var saved = cache[id]
+    if (saved) {
+      root.league = saved.league
+      root.statIds = saved.statIds
+      root.ninja = saved.ninja
+      root.ninjaBuffer = saved.ninjaBuffer
+      root.divine = saved.divine
+      root.currencyChaos = saved.currencyChaos
+      root.currencyNames = saved.currencyNames
+      root.currencyImages = saved.currencyImages
+      root.icons = saved.icons
+      root.iconsAsked = saved.iconsAsked
+      root.ninjaLoaded = saved.ninjaLoaded
+    } else {
+      root.league = ""
+      root.statIds = null
+      root.ninja = {}
+      root.ninjaBuffer = {}
+      root.divine = 0
+      root.currencyChaos = {}
+      root.currencyNames = {}
+      root.currencyImages = {}
+      root.icons = {}
+      root.iconsAsked = {}
+      root.ninjaLoaded = 0
+    }
+    // Remember the last-used game so the next shell start preloads it.
+    run(["sh", "-c", 'mkdir -p "$1" && printf "%s" "$2" > "$1/last-game"', "sh", Quickshell.env("HOME") + "/.cache/omappraise", id], "", null)
+    if (root.league === "") loadLeague()
+    if (root.statIds === null) loadStats()
+    if (Object.keys(root.currencyNames).length === 0) loadCurrencyNames()
   }
 
   // Wraps a callback so it does nothing if the game changed while it waited:
@@ -119,10 +168,16 @@ Item {
     return function(result) { if (root.game === game) done(result) }
   }
 
-  function close() { root.opened = false }
+  function close() {
+    root.opened = false
+    root.requestSeq++
+    stopRateLimitCountdown()
+  }
 
   function dismiss() {
     root.opened = false
+    root.requestSeq++
+    stopRateLimitCountdown()
     if (root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
   }
 
@@ -140,13 +195,37 @@ Item {
     return "ok"
   }
 
+  // Pick the default game from config.json ("defaultGame") or the last-used
+  // game on disk so PoE 2 users don't pay a cold-start reload on first Ctrl+D.
+  function initDefaultGame() {
+    var home = Quickshell.env("HOME")
+    var script = 'cfg=$(cat "$1" 2>/dev/null); last=$(cat "$2" 2>/dev/null); printf "%s\\n---OMAPPRAISE---\\n%s" "$last" "$cfg"'
+    run(["sh", "-c", script, "sh", home + "/.config/omappraise/config.json", home + "/.cache/omappraise/last-game"], "", function(output) {
+      if (root.initialized) return
+      var parts = String(output || "").split("\n---OMAPPRAISE---\n")
+      var last = (parts[0] || "").trim()
+      var cfg = parts[1] || ""
+      var preferred = ""
+      try {
+        var settings = JSON.parse(cfg)
+        if (settings && settings.defaultGame) preferred = String(settings.defaultGame)
+      } catch (e) {}
+      if (!preferred && last) preferred = last
+      root.initialized = true
+      if (preferred && A.gameFor(preferred).id !== root.game) {
+        root.game = A.gameFor(preferred).id
+      }
+      loadLeague()
+      loadStats()
+      loadCurrencyNames()
+    })
+  }
+
   // The Ctrl+D bind is never written from here: changing the user's Hyprland
   // config takes their say-so, by running bin/omappraise-binds themselves.
   Component.onCompleted: {
     reloadSession()
-    loadLeague()
-    loadStats()
-    loadCurrencyNames()
+    initDefaultGame()
   }
 
   // ---- Processes and HTTP ----------------------------------------------------
@@ -157,19 +236,30 @@ Item {
       id: process
       property var done: null
       property string input: ""
+      property bool streamFinished: false
       stdinEnabled: true
+      function finish(output) {
+        if (streamFinished) return
+        streamFinished = true
+        cleanupTimer.stop()
+        var callback = process.done
+        process.done = null
+        if (callback) callback(output)
+        process.destroy()
+      }
+      property Timer cleanupTimer: Timer {
+        interval: 500
+        onTriggered: process.finish("")
+      }
       stdout: StdioCollector {
-        onStreamFinished: {
-          var callback = process.done
-          var output = text
-          process.done = null
-          if (callback) callback(output)
-          process.destroy()
-        }
+        onStreamFinished: process.finish(text)
       }
       onStarted: {
         if (input !== "") write(input)
         stdinEnabled = false
+      }
+      onExited: {
+        if (!streamFinished) cleanupTimer.start()
       }
     }
   }
@@ -196,15 +286,15 @@ Item {
     run(command, input, function(output) { done(A.splitResponse(output)) })
   }
 
-  // A file kept in ~/.cache/omappraise for `hours`, downloaded when older.
+  // A file kept in ~/.cache/omappraise for `minutes`, downloaded when older.
   // A failed download falls back to the old copy. --fail keeps an error
   // reply (a 429, a Cloudflare page) from being cached as the data for hours.
-  function cachedDownload(name, url, hours, done) {
-    var script = 'mkdir -p "$1"; f="$1/$2"; '
+  function cachedDownload(name, url, minutes, done) {
+    var script = 'f="$1/$2"; mkdir -p "$(dirname "$f")"; '
       + 'if [ -z "$(find "$f" -mmin -"$4" 2>/dev/null)" ]; then '
       + 'curl -fsS --max-time 30 --compressed -A "$5" -o "$f.part" "$3" && mv "$f.part" "$f"; rm -f "$f.part"; fi; '
       + 'cat "$f" 2>/dev/null'
-    run(["sh", "-c", script, "sh", root.cacheDir, name, url, String(hours * 60), root.userAgent], "", forThisGame(done))
+    run(["sh", "-c", script, "sh", root.cacheDir, name, url, String(Math.max(1, Math.round(minutes))), root.userAgent], "", forThisGame(done))
   }
 
   // ---- Loading prices --------------------------------------------------------
@@ -225,7 +315,7 @@ Item {
         priceWhenReady()
         return
       }
-      cachedDownload("leagues.json", root.tradeApi + "data/leagues", 6, function(json) {
+      cachedDownload("leagues.json", root.tradeApi + "data/leagues", 360, function(json) {
         root.league = A.pickLeague(json, root.game)
         if (root.league === "") {
           root.message = strings.t("error.league")
@@ -239,7 +329,7 @@ Item {
   }
 
   function loadStats() {
-    cachedDownload("stats.json", root.tradeApi + "data/stats", 24, function(json) {
+    cachedDownload("stats.json", root.tradeApi + "data/stats", 1440, function(json) {
       var ids = null
       try { ids = A.indexStats(json) } catch (e) {}
       if (!ids || Object.keys(ids).length === 0) {
@@ -252,7 +342,7 @@ Item {
   }
 
   function loadCurrencyNames() {
-    cachedDownload("static.json", root.tradeApi + "data/static", 24, function(json) {
+    cachedDownload("static.json", root.tradeApi + "data/static", 1440, function(json) {
       var names = {}
       var images = {}
       try {
@@ -265,6 +355,10 @@ Item {
             if (image !== "") images[entry.id] = image
           }
       } catch (e) {}
+      if (Object.keys(names).length === 0) {
+        retryLater(loadCurrencyNames)
+        return
+      }
       root.currencyNames = names
       root.currencyImages = images
       fetchIcons(["exalted", "divine", "chaos"])
@@ -296,34 +390,44 @@ Item {
   }
 
   // poe.ninja keeps exchange-traded items (currency, cards, essences) and
-  // stash-listed ones (uniques, gems) behind two endpoints.
+  // stash-listed ones (uniques, gems) behind two endpoints. Overviews are
+  // cached on disk for 30 min so shell restarts don't re-hit poe.ninja, and
+  // merged into ninjaBuffer before flushing once via ninjaFlushTimer.
   readonly property var exchangeTypes: rules.exchangeTypes
   readonly property var stashTypes: rules.stashTypes
+
+  Timer {
+    id: ninjaFlushTimer
+    interval: 60
+    onTriggered: {
+      root.ninja = Object.assign({}, root.ninjaBuffer)
+    }
+  }
 
   function loadNinja() {
     if (root.league === "") return
     root.ninjaLoaded = Date.now()
     var league = encodeURIComponent(root.league)
+    var safeLeague = root.league.replace(/[^A-Za-z0-9_-]/g, "_")
     function fetch(path, type) {
-      http("GET", root.ninjaApi + path + "?league=" + league + "&type=" + type, "", forThisGame(function(response) {
-        if (response.status !== 200) {
+      var url = root.ninjaApi + path + "?league=" + league + "&type=" + type
+      cachedDownload("ninja/" + safeLeague + "-" + type + ".json", url, 30, function(body) {
+        if (!body || body.trim() === "") {
           // Without currency rates nothing converts; try again in five
           // minutes rather than the usual thirty (see priceItem).
           if (type === "Currency") root.ninjaLoaded = Date.now() - 25 * 60 * 1000
           return
         }
-        var lines = A.indexNinja(response.body, {}, root.unit)
-        var next = {}
-        for (var name in root.ninja) next[name] = root.ninja[name]
-        for (var added in lines) next[added] = lines[added]
-        root.ninja = next
+        var lines = A.indexNinja(body, {}, root.unit)
+        for (var added in lines) root.ninjaBuffer[added] = lines[added]
+        ninjaFlushTimer.restart()
         if (type === "Currency") {
           var chaos = {}
           for (var currency in lines) chaos[currency] = lines[currency][0].chaos
           root.currencyChaos = chaos
           root.divine = chaos["Divine Orb"] || 0
         }
-      }))
+      })
     }
     for (var i = 0; i < exchangeTypes.length; i++) fetch("exchange/current/overview", exchangeTypes[i])
     for (var j = 0; j < stashTypes.length; j++) fetch("stash/current/item/overview", stashTypes[j])
@@ -376,32 +480,41 @@ Item {
     root.total = 0
     root.queryId = ""
     root.message = ""
+    root.filtersDirty = false
+    stopRateLimitCountdown()
   }
 
   function check() {
     resetItem()
     root.status = "copying"
+    var seq = ++root.requestSeq
+    // Run cursor lookup and item copy in parallel so Ctrl+D feels instant.
     placeAtCursor(function() {
+      if (seq !== root.requestSeq) return
       root.opened = true
-      run([root.pluginDir + "/bin/omappraise-copy"], "", function(text) {
-        if (String(text).indexOf("Item Class:") !== 0) {
-          root.status = "error"
-          root.message = strings.t("error.nothingCopied")
-          return
-        }
-        checkText(text)
-      })
+    })
+    run([root.pluginDir + "/bin/omappraise-copy"], "", function(text) {
+      if (seq !== root.requestSeq) return
+      if (String(text).indexOf("Item Class:") !== 0) {
+        root.status = "error"
+        root.message = strings.t("error.nothingCopied")
+        return
+      }
+      checkText(text, seq)
     })
   }
 
   function showText(text) {
+    resetItem()
+    var seq = ++root.requestSeq
     placeAtCursor(function() {
+      if (seq !== root.requestSeq) return
       root.opened = true
-      checkText(text)
     })
+    checkText(text, seq)
   }
 
-  function checkText(text) {
+  function checkText(text, seq) {
     resetItem()
     var parsed = A.parseItem(text)
     if (!parsed.valid) {
@@ -416,19 +529,20 @@ Item {
       root.message = strings.t("status.loading")
       return
     }
-    priceItem()
+    priceItem(seq)
   }
 
   function priceWhenReady() {
     if (root.pendingText === "" || root.statIds === null || root.league === "") return
     var text = root.pendingText
     root.pendingText = ""
-    checkText(text)
+    checkText(text, root.requestSeq)
   }
 
-  function priceItem() {
+  function priceItem(seq) {
     if (Date.now() - root.ninjaLoaded > 30 * 60 * 1000) loadNinja()
-    root.quick = A.quickPrice(root.ninja, root.item, root.divine, root.rules.unitName)
+    var ninjaData = Object.keys(root.ninjaBuffer).length > 0 ? root.ninjaBuffer : root.ninja
+    root.quick = A.quickPrice(ninjaData, root.item, root.divine, root.rules.unitName)
     root.filters = A.filtersFor(root.item, root.statIds, root.game)
     // Currency and cards trade in bulk, where poe.ninja's price beats the
     // first few listings, so they don't spend a search.
@@ -436,7 +550,7 @@ Item {
       root.status = "done"
       return
     }
-    search()
+    search(seq)
   }
 
   function toggleFilter(index) {
@@ -446,11 +560,63 @@ Item {
     changed.enabled = !changed.enabled
     next[index] = changed
     root.filters = next
+    root.filtersDirty = true
+  }
+
+  function cycleRollFactor() {
+    root.rollFactor = root.rollFactor === 0.9 ? 0.8 : root.rollFactor === 0.8 ? 1.0 : 0.9
+    if (root.filters.length > 0) root.filtersDirty = true
+  }
+
+  function remainingWaitSeconds(policy) {
+    return Math.max(0, Math.ceil(((root.blockedUntil[policy] || 0) - Date.now()) / 1000))
   }
 
   function waitMessage(policy) {
-    var seconds = Math.ceil(((root.blockedUntil[policy] || 0) - Date.now()) / 1000)
+    var seconds = remainingWaitSeconds(policy)
     return seconds > 0 ? strings.t("error.rateLimited").arg(seconds) : ""
+  }
+
+  function startRateLimitCountdown(policy) {
+    var seconds = remainingWaitSeconds(policy)
+    if (seconds <= 0) {
+      stopRateLimitCountdown()
+      return
+    }
+    root.activeRateLimitPolicy = policy
+    root.rateLimitSeconds = seconds
+    root.status = "error"
+    root.message = strings.t("error.rateLimited").arg(seconds)
+    rateLimitTimer.restart()
+  }
+
+  function stopRateLimitCountdown() {
+    rateLimitTimer.stop()
+    root.activeRateLimitPolicy = ""
+    root.rateLimitSeconds = 0
+  }
+
+  Timer {
+    id: rateLimitTimer
+    interval: 1000
+    repeat: true
+    onTriggered: {
+      if (!root.activeRateLimitPolicy) {
+        stopRateLimitCountdown()
+        return
+      }
+      var seconds = root.remainingWaitSeconds(root.activeRateLimitPolicy)
+      if (seconds <= 0) {
+        stopRateLimitCountdown()
+        if (root.status === "error") {
+          root.status = "idle"
+          root.message = ""
+        }
+        return
+      }
+      root.rateLimitSeconds = seconds
+      root.message = strings.t("error.rateLimited").arg(seconds)
+    }
   }
 
   function noteRateLimits(response) {
@@ -462,27 +628,34 @@ Item {
     root.blockedUntil = next
   }
 
-  function search() {
+  function search(existingSeq) {
     if (!root.item || root.statIds === null || root.league === "") return
     var wait = waitMessage("trade-search-request-limit")
     if (wait !== "") {
-      root.status = "error"
-      root.message = wait
+      startRateLimitCountdown("trade-search-request-limit")
       return
     }
+    var seq = typeof existingSeq === "number" ? existingSeq : ++root.requestSeq
+    stopRateLimitCountdown()
+    root.filtersDirty = false
     root.listings = []
     root.listingAverage = -1
     root.queryId = ""
     root.message = ""
     root.status = "searching"
-    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game))
+    var body = JSON.stringify(A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor))
     http("POST", A.searchUrl(root.league, root.game), body, forThisGame(function(response) {
       noteRateLimits(response)
+      if (seq !== root.requestSeq) return
       var result = null
       try { result = JSON.parse(response.body) } catch (e) {}
       if (response.status === 429) {
-        root.status = "error"
-        root.message = waitMessage("trade-search-request-limit") || strings.t("error.rateLimitedNow")
+        if (remainingWaitSeconds("trade-search-request-limit") > 0) {
+          startRateLimitCountdown("trade-search-request-limit")
+        } else {
+          root.status = "error"
+          root.message = strings.t("error.rateLimitedNow")
+        }
         return
       }
       if (response.status !== 200 || !result) {
@@ -499,21 +672,37 @@ Item {
         root.message = strings.t("search.none")
         return
       }
-      fetchListings(ids)
+      fetchListings(ids, seq)
     }))
   }
 
-  function fetchListings(ids) {
+  function fetchListings(ids, seq) {
     var wait = waitMessage("trade-fetch-request-limit")
     if (wait !== "") {
-      root.status = "error"
-      root.message = wait
+      startRateLimitCountdown("trade-fetch-request-limit")
       return
     }
     http("GET", A.fetchUrl(ids, root.queryId, root.game), "", forThisGame(function(response) {
       noteRateLimits(response)
-      var results = []
-      try { results = JSON.parse(response.body).result || [] } catch (e) {}
+      if (seq !== root.requestSeq) return
+      var parsed = null
+      try { parsed = JSON.parse(response.body) } catch (e) {}
+      if (response.status === 429) {
+        if (remainingWaitSeconds("trade-fetch-request-limit") > 0) {
+          startRateLimitCountdown("trade-fetch-request-limit")
+        } else {
+          root.status = "error"
+          root.message = strings.t("error.rateLimitedNow")
+        }
+        return
+      }
+      if (response.status !== 200 || !parsed) {
+        var detail = parsed && parsed.error ? String(parsed.error.message || "") : ""
+        root.status = "error"
+        root.message = strings.t("error.searchFailed").arg(detail || (response.status ? "HTTP " + response.status : strings.t("error.offline")))
+        return
+      }
+      var results = parsed.result || []
       var rows = []
       for (var i = 0; i < results.length; i++) {
         var listing = results[i] && results[i].listing
@@ -543,7 +732,7 @@ Item {
   // alike, rather than on the last search, which may predate a change.
   function openTrade() {
     if (!root.item || root.league === "") return
-    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus, root.game), root.game)])
+    Quickshell.execDetached(["xdg-open", A.tradeUrl(root.league, A.buildQuery(root.item, root.filters, root.tradeStatus, root.game, root.rollFactor), root.game)])
   }
 
   // ---- Placement ---------------------------------------------------------------

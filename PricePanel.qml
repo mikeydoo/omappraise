@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import qs.Commons
 import qs.Commons as Commons
 import "lib/Appraise.js" as A
@@ -47,10 +48,14 @@ PanelWindow {
 
   Region { id: cardRegion; item: card }
 
+  // The card is never taller than the screen; past that its contents scroll.
+  readonly property int maxCardHeight: Math.max(sp(120), host.monitorRect.height - edge * 2)
+
   // The cursor starts a little inside the card's top-left corner, kept on
-  // screen. Pinned, the card stays put while it shrinks.
+  // screen. Pinned, the card stays put while it shrinks, but moves up when it
+  // grows (listings arriving, the help shown) so its bottom stays on screen.
   readonly property int cardLeft: Math.max(edge, Math.min(host.anchorPoint.x - host.monitorRect.x - window.sp(28), host.monitorRect.width - panelWidth - edge))
-  readonly property int cardTop: Math.max(edge, Math.min(host.anchorPoint.y - host.monitorRect.y - window.sp(28), host.monitorRect.height - card.implicitHeight - edge))
+  readonly property int cardTop: Math.max(edge, Math.min(host.anchorPoint.y - host.monitorRect.y - window.sp(28), host.monitorRect.height - card.height - edge))
   property int pinnedLeft: 0
   property int pinnedTop: 0
 
@@ -126,6 +131,16 @@ PanelWindow {
     if (minutes < 60) return strings.tn("age.minutes", minutes).arg(minutes)
     if (minutes < 48 * 60) return strings.tn("age.hours", Math.floor(minutes / 60)).arg(Math.floor(minutes / 60))
     return strings.tn("age.days", Math.floor(minutes / 1440)).arg(Math.floor(minutes / 1440))
+  }
+
+  function isStale(indexed) {
+    var ms = Date.now() - Date.parse(indexed)
+    return isFinite(ms) && ms >= 3 * 24 * 60 * 60 * 1000
+  }
+
+  function rollLabel(factor) {
+    if (factor >= 0.999) return strings.t("stats.rollExact")
+    return strings.t("stats.rollMin").arg(Math.round(factor * 100))
   }
 
   function kindLabel(kind) {
@@ -226,7 +241,13 @@ PanelWindow {
     everHovered = false
     pinned = false
     helpVisible = false
+    scroller.contentY = 0
     if (visible) closeTimer.restart()
+  }
+
+  Connections {
+    target: window.host
+    function onItemChanged() { scroller.contentY = 0 }
   }
 
   property bool hovered: false
@@ -251,9 +272,9 @@ PanelWindow {
   Rectangle {
     id: card
     x: window.pinned ? window.pinnedLeft : window.cardLeft
-    y: window.pinned ? window.pinnedTop : window.cardTop
+    y: window.pinned ? Math.max(window.edge, Math.min(window.pinnedTop, window.host.monitorRect.height - height - window.edge)) : window.cardTop
     width: window.panelWidth
-    implicitHeight: content.implicitHeight + Style.spacing.panelPadding * 2
+    height: Math.min(content.implicitHeight + Style.spacing.panelPadding * 2, window.maxCardHeight)
     color: Commons.Color.popups.background
     radius: Style.cornerRadius
     border.width: Math.max(1, Style.normalBorderWidth)
@@ -302,319 +323,360 @@ PanelWindow {
       }
     }
 
-    ColumnLayout {
-      id: content
-      anchors { left: parent.left; right: parent.right; top: parent.top; margins: Style.spacing.panelPadding }
-      spacing: Style.spacing.xl
+    Flickable {
+      id: scroller
+      anchors { fill: parent; margins: Style.spacing.panelPadding }
+      contentWidth: width
+      contentHeight: content.implicitHeight
+      interactive: contentHeight > height
+      boundsBehavior: Flickable.StopAtBounds
+      clip: true
+      ScrollIndicator.vertical: ScrollIndicator {}
+      onContentYChanged: if (contentY > 0 && window.visible) window.pin()
 
-      // The item.
       ColumnLayout {
-        Layout.fillWidth: true
-        spacing: Style.spacing.xxs
-        visible: window.host.item !== null
+        id: content
+        width: scroller.width
+        spacing: Style.spacing.xl
 
-        RowLayout {
+        // The item.
+        ColumnLayout {
           Layout.fillWidth: true
+          spacing: Style.spacing.xxs
+          visible: window.host.item !== null
+
+          RowLayout {
+            Layout.fillWidth: true
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              text: window.host.item ? ((window.host.item.stackSize > 1 ? window.host.item.stackSize + " × " : "") + (window.host.item.name || window.host.item.baseType)) : ""
+              color: window.rarityColor(window.host.item ? window.host.item.rarity : "")
+              font.family: window.family
+              font.pixelSize: window.px(Style.font.heading)
+              font.bold: true
+              elide: Text.ElideRight
+            }
+            Text {
+              textFormat: Text.PlainText
+              text: window.host.signedIn ? window.strings.t("header.signedIn").arg(window.host.league) : window.host.league
+              color: window.muted
+              font.family: window.family
+              font.pixelSize: window.px(Style.font.caption)
+            }
+          }
           Text {
             Layout.fillWidth: true
             textFormat: Text.PlainText
-            text: window.host.item ? ((window.host.item.stackSize > 1 ? window.host.item.stackSize + " × " : "") + (window.host.item.name || window.host.item.baseType)) : ""
-            color: window.rarityColor(window.host.item ? window.host.item.rarity : "")
-            font.family: window.family
-            font.pixelSize: window.px(Style.font.heading)
-            font.bold: true
-            elide: Text.ElideRight
-          }
-          Text {
-            textFormat: Text.PlainText
-            text: window.host.signedIn ? window.strings.t("header.signedIn").arg(window.host.league) : window.host.league
+            text: {
+              var item = window.host.item
+              if (!item) return ""
+              var parts = []
+              if (item.name) parts.push(item.baseType)
+              if (item.itemLevel > 0) parts.push(window.strings.t("item.level").arg(item.itemLevel))
+              if (item.corrupted) parts.push(window.strings.t("item.corrupted"))
+              return parts.join("  ·  ")
+            }
+            visible: text !== ""
             color: window.muted
-            font.family: window.family
-            font.pixelSize: window.px(Style.font.caption)
-          }
-        }
-        Text {
-          Layout.fillWidth: true
-          textFormat: Text.PlainText
-          text: {
-            var item = window.host.item
-            if (!item) return ""
-            var parts = []
-            if (item.name) parts.push(item.baseType)
-            if (item.itemLevel > 0) parts.push(window.strings.t("item.level").arg(item.itemLevel))
-            if (item.corrupted) parts.push(window.strings.t("item.corrupted"))
-            return parts.join("  ·  ")
-          }
-          visible: text !== ""
-          color: window.muted
-          font.family: window.family
-          font.pixelSize: window.px(Style.font.bodySmall)
-          elide: Text.ElideRight
-        }
-      }
-
-      // The average price, in ex, div and c: poe.ninja's when it has one.
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: Style.spacing.md
-        visible: window.host.quick.found === true || window.host.listingAverage >= 0
-
-        SectionTitle {
-          label: window.strings.t("section.averages")
-          note: window.host.item !== null && window.host.item.stackSize > 1 && window.host.quick.found
-            ? window.strings.t("ninja.stack").arg(window.priceText(window.host.quick.chaos * window.host.item.stackSize)) : ""
-        }
-        Rectangle {
-          Layout.fillWidth: true
-          implicitHeight: averageRows.implicitHeight + Style.spacing.lg * 2
-          color: window.raised
-          radius: Math.min(4, Style.cornerRadius)
-          ColumnLayout {
-            id: averageRows
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.spacing.lg }
-            spacing: Style.spacing.md
-            AverageRow {
-              visible: window.host.quick.found === true
-              label: window.host.quick.from ? window.strings.t("ninja.from") : window.strings.t("ninja.label")
-              value: window.host.quick.found ? window.host.quick.chaos : -1
-              strong: true
-            }
-            // poe.ninja has no price for rares and magic items, so those
-            // fall back to the listings' mean.
-            AverageRow {
-              visible: !window.host.quick.found && window.host.listingAverage >= 0
-              label: window.strings.tn("average.listings", window.host.listings.length).arg(window.host.listings.length)
-              value: window.host.listingAverage
-              strong: true
-            }
-          }
-        }
-      }
-
-      // The cheapest listings, numbered. Currency and cards priced by
-      // poe.ninja skip the search, and the section with it.
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: Style.spacing.xs
-        visible: window.host.listings.length > 0 || window.host.message !== "" || window.host.signInProblem !== ""
-          || window.host.status === "copying" || window.host.status === "searching" || window.host.queryId !== ""
-
-        SectionTitle {
-          label: window.strings.t("section.trades")
-          note: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
-        }
-
-        // A sign-in that stopped working, so searches fell back to the
-        // signed-out limits.
-        Text {
-          Layout.fillWidth: true
-          visible: window.host.signInProblem !== ""
-          textFormat: Text.PlainText
-          text: window.host.signInProblem
-          color: Commons.Color.urgent
-          font.family: window.family
-          font.pixelSize: window.px(Style.font.bodySmall)
-          wrapMode: Text.Wrap
-        }
-
-        // Progress and problems.
-        Text {
-          Layout.fillWidth: true
-          visible: text !== ""
-          textFormat: Text.PlainText
-          text: window.host.message !== "" ? window.host.message
-            : window.host.status === "copying" ? window.strings.t("status.copying")
-            : window.host.status === "searching" ? window.strings.t("status.searching")
-            : ""
-          color: window.host.status === "error" ? Commons.Color.urgent : window.muted
-          font.family: window.family
-          font.pixelSize: window.px(Style.font.subtitle)
-          wrapMode: Text.Wrap
-        }
-
-        Repeater {
-          model: window.host.listings
-          delegate: Rectangle {
-            id: trade
-            required property var modelData
-            required property int index
-            Layout.fillWidth: true
-            implicitHeight: tradeRow.implicitHeight + Style.spacing.sm * 2
-            radius: Math.min(4, Style.cornerRadius)
-            color: index % 2 === 0 ? window.raised : "transparent"
-
-            RowLayout {
-              id: tradeRow
-              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
-              spacing: Style.spacing.lg
-              Text {
-                Layout.preferredWidth: window.sp(22)
-                textFormat: Text.PlainText
-                text: (trade.index + 1) + "."
-                color: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.bodySmall)
-              }
-              RowLayout {
-                Layout.preferredWidth: window.sp(150)
-                spacing: Style.spacing.sm
-                CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency; size: window.sp(28) }
-                Text {
-                  Layout.fillWidth: true
-                  textFormat: Text.PlainText
-                  text: tradeIcon.visible ? window.amountNumber(trade.modelData) : window.amountText(trade.modelData)
-                  color: window.ink
-                  font.family: window.family
-                  font.pixelSize: window.px(Style.font.heading)
-                  font.bold: true
-                  elide: Text.ElideRight
-                }
-              }
-              Text {
-                Layout.preferredWidth: window.sp(80)
-                textFormat: Text.PlainText
-                text: trade.modelData.currency !== window.host.unit && trade.modelData.chaos >= 0 ? "≈ " + window.priceText(trade.modelData.chaos) : ""
-                color: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.bodySmall)
-              }
-              Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: window.age(trade.modelData.indexed)
-                color: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.bodySmall)
-                horizontalAlignment: Text.AlignRight
-              }
-            }
-          }
-        }
-      }
-
-      // Stats the search can use; click one to switch it on or off.
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 1
-        visible: window.host.filters.length > 0
-
-        SectionTitle {
-          Layout.bottomMargin: Style.spacing.xs
-          label: window.strings.t("section.stats")
-        }
-        Repeater {
-          model: window.host.filters
-          delegate: Rectangle {
-            id: row
-            required property var modelData
-            required property int index
-            readonly property bool matched: modelData.id !== ""
-            Layout.fillWidth: true
-            implicitHeight: rowLayout.implicitHeight + Style.spacing.sm * 2
-            radius: Math.min(4, Style.cornerRadius)
-            color: rowHover.hovered && matched ? window.raised : "transparent"
-
-            HoverHandler { id: rowHover; cursorShape: row.matched ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { onTapped: window.host.toggleFilter(row.index) }
-
-            RowLayout {
-              id: rowLayout
-              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
-              spacing: Style.spacing.lg
-
-              Rectangle {
-                implicitWidth: window.sp(12)
-                implicitHeight: window.sp(12)
-                radius: Math.min(3, Style.cornerRadius)
-                color: row.modelData.enabled ? window.accent : "transparent"
-                border.width: 1.5
-                border.color: row.modelData.enabled ? window.accent : window.muted
-                opacity: row.matched ? 1 : 0
-              }
-              Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: row.modelData.line
-                color: !row.matched ? Util.alpha(window.muted, 0.6) : row.modelData.enabled ? window.ink : window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.subtitle)
-                font.italic: row.modelData.kind === "pseudo"
-                wrapMode: Text.Wrap
-              }
-              Text {
-                visible: row.modelData.kind !== "explicit"
-                textFormat: Text.PlainText
-                text: window.kindLabel(row.modelData.kind)
-                color: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.caption)
-              }
-              Text {
-                visible: row.modelData.enabled && row.modelData.hasValue && row.modelData.value > 0
-                textFormat: Text.PlainText
-                text: visible ? "≥ " + Commons.I18n.formatNumber(A.minimumFor(row.modelData.value), A.minimumFor(row.modelData.value) % 1 === 0 ? 0 : 1) : ""
-                color: window.accent
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.bodySmall)
-              }
-            }
-          }
-        }
-      }
-
-      // What you can do next.
-      RowLayout {
-        Layout.fillWidth: true
-        visible: window.host.item !== null
-        spacing: Style.spacing.lg
-        Item { Layout.fillWidth: true }
-        FooterButton {
-          label: window.strings.t("action.search")
-          enabled: window.host.status !== "searching"
-          onActivated: window.host.search()
-        }
-        FooterButton {
-          label: window.strings.t("action.trade")
-          enabled: window.host.item !== null && window.host.league !== ""
-          onActivated: window.host.openTrade()
-        }
-      }
-
-      // Shortcuts, behind ?.
-      GridLayout {
-        Layout.fillWidth: true
-        visible: window.helpVisible
-        columns: 2
-        columnSpacing: Style.spacing.xxxl
-        rowSpacing: Style.spacing.xs
-        Repeater {
-          model: ["Ctrl+D", "help.clickKey", "help.spaceKey", "O", "Esc", "?"]
-          delegate: Text {
-            required property var modelData
-            required property int index
-            Layout.row: index
-            Layout.column: 0
-            textFormat: Text.PlainText
-            text: modelData.indexOf("help.") === 0 ? window.strings.t(modelData) : modelData
-            color: window.accent
             font.family: window.family
             font.pixelSize: window.px(Style.font.bodySmall)
+            elide: Text.ElideRight
           }
         }
-        Repeater {
-          model: ["help.check", "help.click", "help.search", "help.trade", "help.close", "help.help"]
-          delegate: Text {
-            required property var modelData
-            required property int index
-            Layout.row: index
-            Layout.column: 1
+
+        // The average price, in ex, div and c: poe.ninja's when it has one.
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.md
+          visible: window.host.quick.found === true || window.host.listingAverage >= 0
+
+          SectionTitle {
+            label: window.strings.t("section.averages")
+            note: window.host.item !== null && window.host.item.stackSize > 1 && window.host.quick.found
+              ? window.strings.t("ninja.stack").arg(window.priceText(window.host.quick.chaos * window.host.item.stackSize)) : ""
+          }
+          Rectangle {
             Layout.fillWidth: true
+            implicitHeight: averageRows.implicitHeight + Style.spacing.lg * 2
+            color: window.raised
+            radius: Math.min(4, Style.cornerRadius)
+            ColumnLayout {
+              id: averageRows
+              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.spacing.lg }
+              spacing: Style.spacing.md
+              AverageRow {
+                visible: window.host.quick.found === true
+                label: window.host.quick.from ? window.strings.t("ninja.from") : window.strings.t("ninja.label")
+                value: window.host.quick.found ? window.host.quick.chaos : -1
+                strong: true
+              }
+              // poe.ninja has no price for rares and magic items, so those
+              // fall back to the listings' mean.
+              AverageRow {
+                visible: !window.host.quick.found && window.host.listingAverage >= 0
+                label: window.strings.tn("average.listings", window.host.listings.length).arg(window.host.listings.length)
+                value: window.host.listingAverage
+                strong: true
+              }
+            }
+          }
+        }
+
+        // The cheapest listings, numbered. Currency and cards priced by
+        // poe.ninja skip the search, and the section with it.
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.xs
+          visible: window.host.listings.length > 0 || window.host.message !== "" || window.host.signInProblem !== ""
+            || window.host.status === "copying" || window.host.status === "searching" || window.host.queryId !== ""
+
+          SectionTitle {
+            label: window.strings.t("section.trades")
+            note: window.host.queryId !== "" ? window.strings.tn("search.listed", window.host.total).arg(Commons.I18n.formatNumber(window.host.total, 0)) : ""
+          }
+
+          // A sign-in that stopped working, so searches fell back to the
+          // signed-out limits.
+          Text {
+            Layout.fillWidth: true
+            visible: window.host.signInProblem !== ""
             textFormat: Text.PlainText
-            text: window.strings.t(modelData)
-            color: window.muted
+            text: window.host.signInProblem
+            color: Commons.Color.urgent
             font.family: window.family
             font.pixelSize: window.px(Style.font.bodySmall)
             wrapMode: Text.Wrap
+          }
+
+          // Progress and problems.
+          Text {
+            Layout.fillWidth: true
+            visible: text !== ""
+            textFormat: Text.PlainText
+            text: window.host.message !== "" ? window.host.message
+              : window.host.status === "copying" ? window.strings.t("status.copying")
+              : window.host.status === "searching" ? window.strings.t("status.searching")
+              : ""
+            color: window.host.status === "error" ? Commons.Color.urgent : window.muted
+            font.family: window.family
+            font.pixelSize: window.px(Style.font.subtitle)
+            wrapMode: Text.Wrap
+          }
+
+          Repeater {
+            model: window.host.listings
+            delegate: Rectangle {
+              id: trade
+              required property var modelData
+              required property int index
+              Layout.fillWidth: true
+              implicitHeight: tradeRow.implicitHeight + Style.spacing.sm * 2
+              radius: Math.min(4, Style.cornerRadius)
+              color: index % 2 === 0 ? window.raised : "transparent"
+              opacity: window.isStale(trade.modelData.indexed) ? 0.55 : 1.0
+
+              RowLayout {
+                id: tradeRow
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
+                spacing: Style.spacing.lg
+                Text {
+                  Layout.preferredWidth: window.sp(22)
+                  textFormat: Text.PlainText
+                  text: (trade.index + 1) + "."
+                  color: window.muted
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.bodySmall)
+                }
+                RowLayout {
+                  Layout.preferredWidth: window.sp(150)
+                  spacing: Style.spacing.sm
+                  CurrencyIcon { id: tradeIcon; currency: trade.modelData.currency; size: window.sp(28) }
+                  Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: tradeIcon.visible ? window.amountNumber(trade.modelData) : window.amountText(trade.modelData)
+                    color: window.ink
+                    font.family: window.family
+                    font.pixelSize: window.px(Style.font.heading)
+                    font.bold: true
+                    elide: Text.ElideRight
+                  }
+                }
+                Text {
+                  Layout.preferredWidth: window.sp(80)
+                  textFormat: Text.PlainText
+                  text: trade.modelData.currency !== window.host.unit && trade.modelData.chaos >= 0 ? "≈ " + window.priceText(trade.modelData.chaos) : ""
+                  color: window.muted
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.bodySmall)
+                }
+                Text {
+                  Layout.fillWidth: true
+                  textFormat: Text.PlainText
+                  text: window.age(trade.modelData.indexed)
+                  color: window.muted
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.bodySmall)
+                  horizontalAlignment: Text.AlignRight
+                }
+              }
+            }
+          }
+        }
+
+        // Stats the search can use; click one to switch it on or off.
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: 1
+          visible: window.host.filters.length > 0
+
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Style.spacing.xs
+            spacing: Style.spacing.lg
+            SectionTitle {
+              Layout.fillWidth: true
+              label: window.strings.t("section.stats")
+            }
+            Rectangle {
+              id: rollPill
+              implicitWidth: rollPillText.implicitWidth + Style.spacing.md * 2
+              implicitHeight: rollPillText.implicitHeight + Style.spacing.xs * 2
+              radius: Math.min(4, Style.cornerRadius)
+              color: rollPillHover.hovered ? Style.hoverFill : window.raised
+              border.width: 1
+              border.color: Util.alpha(window.accent, 0.5)
+              Text {
+                id: rollPillText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: window.rollLabel(window.host.rollFactor)
+                color: window.accent
+                font.family: window.family
+                font.pixelSize: window.px(Style.font.caption)
+                font.bold: true
+              }
+              HoverHandler { id: rollPillHover; cursorShape: Qt.PointingHandCursor }
+              TapHandler { onTapped: window.host.cycleRollFactor() }
+            }
+          }
+          Repeater {
+            model: window.host.filters
+            delegate: Rectangle {
+              id: row
+              required property var modelData
+              required property int index
+              readonly property bool matched: modelData.id !== ""
+              Layout.fillWidth: true
+              implicitHeight: rowLayout.implicitHeight + Style.spacing.sm * 2
+              radius: Math.min(4, Style.cornerRadius)
+              color: rowHover.hovered && matched ? window.raised : "transparent"
+
+              HoverHandler { id: rowHover; cursorShape: row.matched ? Qt.PointingHandCursor : Qt.ArrowCursor }
+              TapHandler { onTapped: window.host.toggleFilter(row.index) }
+
+              RowLayout {
+                id: rowLayout
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.spacing.md; rightMargin: Style.spacing.md }
+                spacing: Style.spacing.lg
+
+                Rectangle {
+                  implicitWidth: window.sp(12)
+                  implicitHeight: window.sp(12)
+                  radius: Math.min(3, Style.cornerRadius)
+                  color: row.modelData.enabled ? window.accent : "transparent"
+                  border.width: 1.5
+                  border.color: row.modelData.enabled ? window.accent : window.muted
+                  opacity: row.matched ? 1 : 0
+                }
+                Text {
+                  Layout.fillWidth: true
+                  textFormat: Text.PlainText
+                  text: row.modelData.line
+                  color: !row.matched ? Util.alpha(window.muted, 0.6) : row.modelData.enabled ? window.ink : window.muted
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.subtitle)
+                  font.italic: row.modelData.kind === "pseudo"
+                  wrapMode: Text.Wrap
+                }
+                Text {
+                  visible: row.modelData.kind !== "explicit"
+                  textFormat: Text.PlainText
+                  text: window.kindLabel(row.modelData.kind)
+                  color: window.muted
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.caption)
+                }
+                Text {
+                  visible: row.modelData.enabled && row.modelData.hasValue && row.modelData.value > 0
+                  readonly property real minVal: A.minimumFor(row.modelData.value, window.host.rollFactor)
+                  textFormat: Text.PlainText
+                  text: visible ? "≥ " + Commons.I18n.formatNumber(minVal, minVal % 1 === 0 ? 0 : 1) : ""
+                  color: window.accent
+                  font.family: window.family
+                  font.pixelSize: window.px(Style.font.bodySmall)
+                }
+              }
+            }
+          }
+        }
+
+        // What you can do next.
+        RowLayout {
+          Layout.fillWidth: true
+          visible: window.host.item !== null
+          spacing: Style.spacing.lg
+          Item { Layout.fillWidth: true }
+          FooterButton {
+            label: window.strings.t("action.search")
+            enabled: window.host.status !== "searching" && window.host.rateLimitSeconds === 0
+            highlighted: window.host.filtersDirty && enabled
+            onActivated: window.host.search()
+          }
+          FooterButton {
+            label: window.strings.t("action.trade")
+            enabled: window.host.item !== null && window.host.league !== ""
+            onActivated: window.host.openTrade()
+          }
+        }
+
+        // Shortcuts, behind ?.
+        GridLayout {
+          Layout.fillWidth: true
+          visible: window.helpVisible
+          columns: 2
+          columnSpacing: Style.spacing.xxxl
+          rowSpacing: Style.spacing.xs
+          Repeater {
+            model: ["Ctrl+D", "help.clickKey", "help.spaceKey", "O", "Esc", "?"]
+            delegate: Text {
+              required property var modelData
+              required property int index
+              Layout.row: index
+              Layout.column: 0
+              textFormat: Text.PlainText
+              text: modelData.indexOf("help.") === 0 ? window.strings.t(modelData) : modelData
+              color: window.accent
+              font.family: window.family
+              font.pixelSize: window.px(Style.font.bodySmall)
+            }
+          }
+          Repeater {
+            model: ["help.check", "help.click", "help.search", "help.trade", "help.close", "help.help"]
+            delegate: Text {
+              required property var modelData
+              required property int index
+              Layout.row: index
+              Layout.column: 1
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              text: window.strings.t(modelData)
+              color: window.muted
+              font.family: window.family
+              font.pixelSize: window.px(Style.font.bodySmall)
+              wrapMode: Text.Wrap
+            }
           }
         }
       }

@@ -9,21 +9,21 @@
 # clipboard can't pass for a fresh copy, and whatever was on it goes back.
 set -uo pipefail
 
-previous=$(wl-paste --no-newline --type text/plain 2>/dev/null) || previous=""
+previous=$(timeout 0.5 wl-paste --no-newline --type text/plain 2>/dev/null) || previous=""
 wl-copy --clear
 
 hyprctl dispatch 'hl.dsp.send_key_state({ mods = "CTRL", key = "c", state = "down" })' >/dev/null
-sleep 0.05
+sleep 0.03
 hyprctl dispatch 'hl.dsp.send_key_state({ mods = "CTRL", key = "c", state = "up" })' >/dev/null
 
 item=""
-for _ in $(seq 1 38); do
-  text=$(wl-paste --no-newline --type text/plain 2>/dev/null) || text=""
+for _ in $(seq 1 75); do
+  text=$(timeout 0.5 wl-paste --no-newline --type text/plain 2>/dev/null) || text=""
   if [[ $text == "Item Class:"* ]]; then
     item=$text
     break
   fi
-  sleep 0.04
+  sleep 0.02
 done
 
 if [[ -n $previous && $previous != "Item Class:"* ]]; then

@@ -18,6 +18,8 @@
   "section.averages": "Average price",
   "section.trades": "Trades",
   "section.stats": "Stats",
+  "stats.rollMin": "Min %1%",
+  "stats.rollExact": "Exact",
   "average.listings": { "one": "%1 listing", "other": "Cheapest %1 listings" },
   "ninja.label": "poe.ninja",
   "ninja.from": "poe.ninja, from",

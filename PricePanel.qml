@@ -314,7 +314,9 @@ PanelWindow {
 
     Keys.onPressed: function(event) {
       if (event.key === Qt.Key_Escape || event.key === Qt.Key_Q) window.host.dismiss()
-      else if (event.key === Qt.Key_Space) window.host.search()
+      else if (event.key === Qt.Key_Space) {
+        if (window.host.status !== "searching" && window.host.rateLimitSeconds === 0) window.host.search()
+      }
       else if (event.key === Qt.Key_O) window.host.openTrade()
       else if (event.text === "?") window.helpVisible = !window.helpVisible
       else return
@@ -656,6 +658,7 @@ PanelWindow {
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: function(event) {
                       if (event.angleDelta.y === 0) return
+                      window.pin()
                       window.host.nudgeFilter(row.index, event.angleDelta.y > 0 ? 1 : -1)
                       event.accepted = true
                     }

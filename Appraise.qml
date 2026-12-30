@@ -172,12 +172,14 @@ Item {
 
   function close() {
     root.opened = false
+    root.pendingText = ""
     root.requestSeq++
     stopRateLimitCountdown()
   }
 
   function dismiss() {
     root.opened = false
+    root.pendingText = ""
     root.requestSeq++
     stopRateLimitCountdown()
     if (root.shell && typeof root.shell.hide === "function") root.shell.hide(root.pluginId)
@@ -316,7 +318,7 @@ Item {
         // "league" is PoE 1's; PoE 2's goes under "poe2": { "league": ... }.
         var own = root.game === "poe1" ? settings : (settings[root.game] || {})
         chosen = String(own.league || "")
-        root.tradeStatus = A.statusOrDefault(String(settings.status || ""))
+        if (settings.status) root.tradeStatus = A.statusOrDefault(String(settings.status))
       } catch (e) {}
       if (chosen !== "") {
         root.league = chosen

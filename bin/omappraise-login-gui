@@ -7,6 +7,10 @@ import subprocess
 import sys
 import threading
 
+# Avoid WebKitGTK GBM/EGL crash on NVIDIA Wayland ("Could not create GBM EGL display").
+os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+os.environ.setdefault("GSK_RENDERER", "gl")
+
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")

@@ -235,7 +235,10 @@ const stats2 = JSON.stringify({ result: [
         { id: "explicit.stat_local_phys", text: "Adds # to # Physical Damage (Local)", type: "explicit" },
         { id: "explicit.stat_1509134228", text: "#% increased Physical Damage", type: "explicit" },
         { id: "explicit.stat_681332047", text: "#% increased Attack Speed", type: "explicit" },
-        { id: "explicit.stat_attack_speed_local", text: "#% increased Attack Speed (Local)", type: "explicit" }
+        { id: "explicit.stat_attack_speed_local", text: "#% increased Attack Speed (Local)", type: "explicit" },
+        { id: "explicit.stat_803737631", text: "# to Accuracy Rating", type: "explicit" },
+        { id: "explicit.stat_691932474", text: "# to Accuracy Rating (Local)", type: "explicit" },
+        { id: "explicit.stat_armour_local", text: "# to Armour (Local)", type: "explicit" }
     ]},
     { id: "implicit", entries: [{ id: "implicit.stat_2901986750", text: "#% to all Elemental Resistances", type: "implicit" }] },
     { id: "desecrated", entries: [{ id: "desecrated.stat_2923486259", text: "#% to Chaos Resistance", type: "desecrated" }] },
@@ -255,6 +258,12 @@ Object.assign(tests, {
         assert.equal(chaos.id, "explicit.stat_2923486259")
         assert.equal(chaos.value, -9)
         assert.equal(A.matchStat(ids2, "Adds 24 to 51 Physical Damage", "explicit", true).id, "explicit.stat_local_phys")
+        // Accuracy is global on helmets/armour, local on weapons; Armour is local on armour.
+        assert.equal(A.matchStat(ids2, "+280 to Accuracy Rating", "explicit", "armour.helmet").id, "explicit.stat_803737631")
+        assert.equal(A.matchStat(ids2, "+280 to Accuracy Rating", "explicit", "weapon.crossbow").id, "explicit.stat_691932474")
+        assert.equal(A.matchStat(ids2, "+50 to Armour", "explicit", "armour.helmet").id, "explicit.stat_armour_local")
+        assert.equal(A.matchStat(ids2, "10% increased Attack Speed", "explicit", "armour.gloves").id, "explicit.stat_681332047")
+        assert.equal(A.matchStat(ids2, "10% increased Attack Speed", "explicit", "weapon.crossbow").id, "explicit.stat_attack_speed_local")
     },
 
     "parses PoE 2 runes, desecrated mods and the fractured flag"() {

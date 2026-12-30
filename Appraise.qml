@@ -65,6 +65,7 @@ Item {
   property string pendingText: ""
   property string sessionId: ""
   property bool signedIn: false
+  property bool signingIn: false
   property string signInProblem: ""
   property var blockedUntil: ({})   // By the trade site's rate-limit policy.
   property int requestSeq: 0
@@ -195,6 +196,34 @@ Item {
       verifySession()
     })
     return "ok"
+  }
+
+  // Signs in by piping POESESSID to omappraise-login on stdin (never on the
+  // command line), which validates it against pathofexile.com and stores it
+  // in the desktop keyring.
+  function signIn(raw) {
+    var value = String(raw || "").replace(/\s+/g, "")
+    if (!A.looksLikeSession(value)) {
+      root.signInProblem = strings.t("signin.badFormat")
+      return
+    }
+    root.signingIn = true
+    root.signInProblem = ""
+    run([root.pluginDir + "/bin/omappraise-login"], value + "\n", function(output) {
+      root.signingIn = false
+      if (String(output || "").indexOf("Signed in as ") === 0) {
+        root.sessionId = value
+        root.signedIn = true
+        root.signInProblem = ""
+        if (root.item && root.statIds !== null && root.league !== "") search()
+      } else {
+        root.signInProblem = strings.t("signin.failed")
+      }
+    })
+  }
+
+  function openPoESite() {
+    Quickshell.execDetached(["xdg-open", root.game === "poe2" ? "https://www.pathofexile.com/trade2" : "https://www.pathofexile.com/trade"])
   }
 
   // Pick the default game from config.json ("defaultGame") or the last-used

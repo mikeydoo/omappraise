@@ -402,6 +402,36 @@ Object.assign(tests, {
         assert.deepEqual(q1.filters.misc_filters.filters.ilvl, { min: 82 })
     },
 
+    "prices PoE 2 waystones with rarity, corruption, revives, and map filters"() {
+        const ws = A.parseItem(item("poe2-waystone.txt"))
+        assert.equal(ws.mapRevives, 2)
+        assert.equal(ws.mapPackSize, 9)
+        const props = A.propertyFiltersFor(ws)
+        assert.ok(props.find(f => f.id === "map.map_revives" && f.enabled && f.value === 2))
+        assert.ok(props.find(f => f.id === "map.map_packsize" && !f.enabled && f.value === 9))
+
+        const q = A.buildQuery(ws, props, "available", "poe2").query
+        assert.equal(q.type, "Waystone (Tier 15)")
+        assert.equal(q.filters.type_filters.filters.rarity.option, "rare")
+        assert.equal(q.filters.misc_filters.filters.corrupted.option, "false")
+        assert.deepEqual(q.filters.map_filters.filters.map_revives, { min: 2 })
+
+        // Juiced waystone exposes map_iir/pack/bonus unticked (stays within signed-out filter limit) and serializes when enabled.
+        const juiced = A.parseItem("Item Class: Waystones\nRarity: Rare\nDoom Path\nWaystone (Tier 15)\n--------\nMonster Level: 79\nRevives Available: 2 (augmented)\nItem Rarity: +85% (augmented)\nPack Size: +24% (augmented)\nWaystone Drop Chance: +180% (augmented)\n--------\nItem Level: 82\n")
+        const jProps = A.propertyFiltersFor(juiced)
+        assert.ok(jProps.find(f => f.id === "map.map_iir" && !f.enabled && f.value === 85))
+        const jEnabled = jProps.map(f => f.id === "map.map_iir" ? Object.assign({}, f, { enabled: true }) : f)
+        const jq = A.buildQuery(juiced, jEnabled, "securable", "poe2").query
+        assert.deepEqual(jq.filters.map_filters.filters.map_iir, { min: 76.5 })
+        assert.deepEqual(jq.filters.map_filters.filters.map_revives, { min: 2 })
+
+        // Normal waystone sets rarity=normal and does not send ilvl.
+        const white = A.parseItem("Item Class: Waystones\nRarity: Normal\nWaystone (Tier 15)\n--------\nItem Level: 82\n")
+        const wq = A.buildQuery(white, [], "available", "poe2").query
+        assert.equal(wq.filters.type_filters.filters.rarity.option, "normal")
+        assert.ok(!wq.filters.type_filters.filters.ilvl)
+    },
+
     "keeps only the trade site's own icon paths"() {
         const real = "/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lNb2RWYWx1ZXMiLCJzY2FsZSI6MX1d/ec48896769/CurrencyModValues.png"
         assert.equal(A.iconPath("divine", real), real)

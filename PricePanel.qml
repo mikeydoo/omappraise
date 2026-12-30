@@ -247,7 +247,6 @@ PanelWindow {
     everHovered = false
     pinned = false
     helpVisible = false
-    signInVisible = false
     scroller.contentY = 0
     if (visible) closeTimer.restart()
   }
@@ -255,13 +254,11 @@ PanelWindow {
   Connections {
     target: window.host
     function onItemChanged() { scroller.contentY = 0 }
-    function onSignedInChanged() { if (window.host.signedIn) window.signInVisible = false }
   }
 
   property bool hovered: false
   property bool everHovered: false
   property bool helpVisible: false
-  property bool signInVisible: false
   property bool pinned: false
 
   Timer {
@@ -328,7 +325,7 @@ PanelWindow {
       onActiveChanged: {
         if (!active) return
         window.pin()
-        if (!window.signInVisible) card.forceActiveFocus()
+        card.forceActiveFocus()
       }
     }
 
@@ -742,15 +739,7 @@ PanelWindow {
           FooterButton {
             visible: !window.host.signedIn
             label: window.strings.t("action.signIn")
-            highlighted: window.signInVisible
-            onActivated: {
-              window.pin()
-              window.signInVisible = !window.signInVisible
-              if (window.signInVisible) {
-                sessionInput.text = ""
-                sessionInput.forceActiveFocus()
-              }
-            }
+            onActivated: window.host.launchSignIn()
           }
           Item { Layout.fillWidth: true }
           FooterButton {
@@ -763,79 +752,6 @@ PanelWindow {
             label: window.strings.t("action.trade")
             enabled: window.host.item !== null && window.host.league !== ""
             onActivated: window.host.openTrade()
-          }
-        }
-
-        // Inline POESESSID sign-in box (hidden once signed in).
-        Rectangle {
-          Layout.fillWidth: true
-          visible: window.signInVisible && !window.host.signedIn
-          implicitHeight: signInCol.implicitHeight + Style.spacing.lg * 2
-          radius: Math.min(4, Style.cornerRadius)
-          color: window.raised
-          border.width: 1
-          border.color: Util.alpha(window.accent, 0.4)
-
-          ColumnLayout {
-            id: signInCol
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.spacing.lg }
-            spacing: Style.spacing.md
-
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: Style.spacing.md
-              Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: window.host.signingIn ? window.strings.t("signin.checking") : window.strings.t("signin.hint")
-                color: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.caption)
-                wrapMode: Text.Wrap
-              }
-              Text {
-                textFormat: Text.PlainText
-                text: "pathofexile.com ↗"
-                color: window.accent
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.caption)
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: window.host.openPoESite() }
-              }
-            }
-
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: Style.spacing.md
-              TextField {
-                id: sessionInput
-                Layout.fillWidth: true
-                echoMode: TextInput.Password
-                placeholderText: "32-character POESESSID"
-                color: window.ink
-                placeholderTextColor: window.muted
-                font.family: window.family
-                font.pixelSize: window.px(Style.font.bodySmall)
-                enabled: !window.host.signingIn
-                background: Rectangle {
-                  color: Commons.Color.popups.background
-                  radius: Math.min(4, Style.cornerRadius)
-                  border.width: 1
-                  border.color: sessionInput.activeFocus ? window.accent : Util.alpha(window.muted, 0.4)
-                }
-                Keys.onEscapePressed: {
-                  window.signInVisible = false
-                  card.forceActiveFocus()
-                }
-                onAccepted: window.host.signIn(text)
-              }
-              FooterButton {
-                label: window.strings.t("action.save")
-                enabled: !window.host.signingIn && sessionInput.text.trim().length > 0
-                highlighted: enabled
-                onActivated: window.host.signIn(sessionInput.text)
-              }
-            }
           }
         }
 
